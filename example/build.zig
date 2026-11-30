@@ -26,19 +26,17 @@ pub fn build(b: *std.Build) void {
         }),
     });
 
-    // SDL2 is linked transitively via the sdl module's @cImport.
+    // SDL2 comes in with SDL2_mixer's pkg-config flags.
     // SDL2_mixer and Cocoa must be linked explicitly on the exe.
     exe.root_module.linkSystemLibrary("SDL2_mixer", .{});
     exe.root_module.linkFramework("Cocoa", .{});
-    exe.root_module.addLibraryPath(.{ .cwd_relative = "/opt/homebrew/lib" });
+    exe.root_module.addLibraryPath(b.graph.cwdRelativePath("/opt/homebrew/lib"));
 
     b.installArtifact(exe);
 
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
-    if (b.args) |args| {
-        run_cmd.addArgs(args);
-    }
+    run_cmd.addPassthruArgs();
 
     const run_step = b.step("run", "Run the SDL2 backend demo");
     run_step.dependOn(&run_cmd.step);

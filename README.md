@@ -7,7 +7,7 @@ Desktop-only, loop-style. SDL2 window + SDL_Renderer; gamepad via SDL's GameCont
 ## Use it
 ```zig
 .backend = .sdl,
-.backend_package = .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.1.0" },
+.backend_package = .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.5.0" },
 ```
 (With the default-flip, `.backend = .sdl` resolves here automatically.)
 
@@ -33,6 +33,7 @@ The tool is `tools/` (std only; `zig build install-provider` / `zig build test-p
 - `plugin.labelle` + `tools/` — the `sdl2` provider (above)
 
 ## Build
+Zig **0.17.1** (since v0.5.0; the Zig 0.16 line is the `zig-0.16` branch, last release v0.4.0).
 ```sh
 zig build test          # host + backend + provider tests (needs SDL2 + SDL2_mixer)
 zig build test-provider # provider tests only (no SDL2 needed)

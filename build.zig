@@ -46,7 +46,7 @@ pub fn build(b: *std.Build) void {
     // and only the core-importing wiring waits for it.
     const core_mod: ?*std.Build.Module = blk: {
         if (b.graph.system_package_mode and !lazyDepFetched(b, "labelle_core")) break :blk null;
-        const dep = b.lazyDependency("labelle_core", .{ .target = target, .optimize = optimize }) orelse break :blk null;
+        const dep = b.dependencyLazy("labelle_core", .{ .target = target, .optimize = optimize }) catch break :blk null;
         break :blk dep.module("labelle-core");
     };
 
@@ -59,22 +59,37 @@ pub fn build(b: *std.Build) void {
     // Override via `-Dsdl-prefix=/custom/path` for non-standard installs
     // or cross-compilation (auto-detect skips cross-compile — see
     // build_helpers.zig for the logic and test cases).
+    //
+    // Zig 0.17 caches the configure result, keyed on the `-D` options and
+    // the target but not on the host filesystem or the environment. The
+    // Homebrew probe (`HostProbe.dirExists`) and the `LABELLE_SDL2_LIB` read
+    // below therefore poison the configure cache when they run, so build()
+    // runs on every `zig build` as it did on 0.16. A probe cannot be
+    // declared as a configure input instead: that fails the configure when
+    // the path does not exist. Builds that do neither (Linux, cross-compiles,
+    // an explicit `-Dsdl-prefix` off Windows) stay cached.
+    HostProbe.graph = b.graph;
     const sdl_prefix: []const u8 = b.option(
         []const u8,
         "sdl-prefix",
         "SDL2 install prefix (auto-detected on macOS Homebrew; on Windows set LABELLE_SDL2_LIB instead)",
-    ) orelse helpers.detectSdlPrefix(target.result.os.tag, builtin.target.os.tag, dirExists);
+    ) orelse helpers.detectSdlPrefix(target.result.os.tag, builtin.target.os.tag, HostProbe.dirExists);
 
     // Windows: honour `LABELLE_SDL2_LIB` (the dir holding `libSDL2.dll.a`,
     // e.g. the SDL2 MinGW devel package's `x86_64-w64-mingw32/lib` that
     // `labelle` provisions) — same contract as labelle-bgfx / labelle-raylib.
-    // Its sibling `include` dir is added too, for the `@cImport`s. Applied
-    // on top of `-Dsdl-prefix`; ignored off Windows and when cross-compiling.
+    // Its sibling `include` dir is added too, for the SDL bindings. Applied
+    // on top of `-Dsdl-prefix`; ignored off Windows and when cross-compiling
+    // (where the variable is not even read, see the cache note above).
+    const env_sdl2_lib: ?[]const u8 = if (helpers.honoursEnv(target.result.os.tag, builtin.target.os.tag)) env: {
+        b.graph.poisonCache();
+        break :env b.graph.environ_map.get("LABELLE_SDL2_LIB");
+    } else null;
     const env_paths = helpers.envSdlPaths(
         b.allocator,
         target.result.os.tag,
         builtin.target.os.tag,
-        b.graph.environ_map.get("LABELLE_SDL2_LIB"),
+        env_sdl2_lib,
     ) catch @panic("OOM");
     const sdl_paths: SdlPaths = .{
         .prefix = sdl_prefix,
@@ -82,8 +97,9 @@ pub fn build(b: *std.Build) void {
         .windows = target.result.os.tag == .windows,
     };
 
-    // Shared SDL2 C import module — ensures a single set of opaque types.
-    // Only include/library *paths* are set here for @cImport resolution.
+    // Shared SDL2 bindings module — ensures a single set of opaque types.
+    // Only include/library *paths* are set here (the include paths for the C
+    // translation of the SDL headers, see `addSdlBindings`).
     // Actual linkSystemLibrary calls are deferred to the final executable
     // to prevent duplicate dylib entries when multiple modules import sdl.
     const sdl_mod = b.addModule("sdl", .{
@@ -92,6 +108,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     addSdlPaths(b, sdl_mod, sdl_paths);
+    addSdlBindings(b, sdl_mod, "sdl_c", b.path("src/sdl_c.h"), target, optimize, sdl_paths);
 
     // ── Gfx backend module ──────────────────────────────────────────
     const gfx_mod = b.addModule("gfx", .{
@@ -111,8 +128,8 @@ pub fn build(b: *std.Build) void {
     if (core_mod) |core| input_mod.addImport("labelle_core", core);
 
     // ── Audio backend module ────────────────────────────────────────
-    // audio.zig has its own @cImport for SDL_mixer, so it needs the
-    // paths directly; cImports don't propagate through module imports.
+    // audio.zig has its own bindings (SDL + SDL_mixer in one translation,
+    // `sdl_mixer_c`), so it needs the paths directly.
     const audio_mod = b.addModule("audio", .{
         .root_source_file = b.path("src/audio.zig"),
         .target = target,
@@ -120,6 +137,7 @@ pub fn build(b: *std.Build) void {
     });
     audio_mod.addImport("sdl", sdl_mod);
     addSdlPaths(b, audio_mod, sdl_paths);
+    addSdlBindings(b, audio_mod, "sdl_mixer_c", b.path("src/sdl_mixer_c.h"), target, optimize, sdl_paths);
 
     // ── Window backend module ───────────────────────────────────────
     const window_mod = b.addModule("window", .{
@@ -154,6 +172,14 @@ pub fn build(b: *std.Build) void {
         ).step);
         return;
     };
+    // They also compile the SDL bindings (see `addSdlBindings`): same rule.
+    if (b.graph.system_package_mode and !lazyDepFetched(b, "translate_c")) {
+        test_step.dependOn(&b.addFail(
+            "translate_c is not in the --system package directory: the input, window and " ++
+                "contract tests cannot run (fetch it, or run `zig build test-provider` for the provider tests only)",
+        ).step);
+        return;
+    }
 
     // ── Input backend unit tests (gamepad mapping/ring logic) ───────
     // Imports the same sdl + labelle-core modules and links SDL2 so the
@@ -178,10 +204,10 @@ pub fn build(b: *std.Build) void {
     // fullscreen toggle (SDL_SetWindowFullscreen / SDL_GetWindowFlags).
     // Forcing a test binary off window_mod pulls the full module graph
     // (sdl + gfx + input + audio) into the build so any breakage in the
-    // @cImport-backed fullscreen path is caught at `zig build test`.
+    // SDL-bindings-backed fullscreen path is caught at `zig build test`.
     // Depend on the compile step (not a run step) so it also works under
-    // cross-compilation where the host can't execute the binary; SDL
-    // include/lib paths are needed for the transitive @cInclude.
+    // cross-compilation where the host can't execute the binary; the SDL
+    // lib path is needed to link SDL2.
     const window_tests = b.addTest(.{ .root_module = window_mod });
     addSdlPaths(b, window_mod, sdl_paths);
     window_mod.linkSystemLibrary("SDL2", .{});
@@ -224,43 +250,78 @@ const SdlPaths = struct {
 fn addSdlPaths(b: *std.Build, mod: *std.Build.Module, paths: SdlPaths) void {
     if (paths.windows) mod.link_libc = true;
     if (paths.prefix.len != 0) {
-        mod.addIncludePath(.{ .cwd_relative = b.pathJoin(&.{ paths.prefix, "include" }) });
-        mod.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ paths.prefix, "lib" }) });
+        mod.addIncludePath(b.graph.cwdRelativePath(b.pathJoin(&.{ paths.prefix, "include" })));
+        mod.addLibraryPath(b.graph.cwdRelativePath(b.pathJoin(&.{ paths.prefix, "lib" })));
     }
     if (paths.env) |e| {
-        if (e.include) |inc| mod.addIncludePath(.{ .cwd_relative = inc });
-        mod.addLibraryPath(.{ .cwd_relative = e.lib });
+        if (e.include) |inc| mod.addIncludePath(b.graph.cwdRelativePath(inc));
+        mod.addLibraryPath(b.graph.cwdRelativePath(e.lib));
     }
+}
+
+/// Zig bindings for the SDL headers in `header`, wired onto `mod` as the
+/// import `import_name`. This is what `@cImport` did inside the Zig source
+/// before Zig 0.17 removed it; the source now does `@import(import_name)`,
+/// and the header is translated by the build with the `translate_c` package.
+///
+/// `@cImport` took its include paths from the module that contained it. A
+/// translate-c run does not, so the SDL include dirs are repeated here (on
+/// a native Linux build translate-c finds `/usr/include` itself, like Zig).
+///
+/// `translate_c` is a lazy dependency, for the same reason labelle-core is:
+/// the provider build (`--system`, no fetching) must not need it. When it is
+/// not there yet, `mod` is left without the import. That is the `--system`
+/// provider build, which compiles none of these modules, or the first
+/// configure pass of a normal build, which zig re-runs once it fetched it.
+fn addSdlBindings(
+    b: *std.Build,
+    mod: *std.Build.Module,
+    import_name: []const u8,
+    header: std.Build.LazyPath,
+    target: std.Build.ResolvedTarget,
+    optimize: std.lang.Optimize,
+    paths: SdlPaths,
+) void {
+    if (b.graph.system_package_mode and !lazyDepFetched(b, "translate_c")) return;
+    const translate_c = b.lazyImport(@This(), "translate_c") orelse return;
+    const dep = b.dependencyLazy("translate_c", .{}) catch return;
+    const t: translate_c.Translator = .init(dep, .{
+        .name = import_name,
+        .c_source_file = header,
+        .target = target,
+        .optimize = optimize,
+    });
+    if (paths.prefix.len != 0) t.addIncludePath(b.graph.cwdRelativePath(b.pathJoin(&.{ paths.prefix, "include" })));
+    if (paths.env) |e| {
+        if (e.include) |inc| t.addIncludePath(b.graph.cwdRelativePath(inc));
+    }
+    mod.addImport(import_name, t.mod);
 }
 
 /// Whether the lazy dependency `name` is already on disk, without marking
-/// it needed (which `b.lazyDependency` does, and which fails a `--system`
-/// build). The same availability test `std.Build.lazyDependency` makes.
+/// it needed (which `b.dependencyLazy` does, and which fails a `--system`
+/// build). The same availability test `std.Build.dependencyLazy` makes.
 fn lazyDepFetched(b: *std.Build, name: []const u8) bool {
-    const deps = @import("root").dependencies;
     const hash = for (b.available_deps) |dep| {
         if (std.mem.eql(u8, dep[0], name)) break dep[1];
     } else return false;
-    inline for (@typeInfo(deps.packages).@"struct".decls) |decl| {
-        if (std.mem.eql(u8, decl.name, hash)) {
-            const pkg = @field(deps.packages, decl.name);
-            return !@hasDecl(pkg, "available") or pkg.available;
-        }
-    }
-    return false;
+    const entry = std.Build.package_map.get(hash) orelse return false;
+    return entry.available;
 }
 
-fn dirExists(path: []const u8) bool {
-    // std.fs.cwd() removed in 0.16. The build runner doesn't link libc,
-    // so we can't use std.c.access either — spin up an ad-hoc Io.Threaded
-    // and go through std.Io.Dir.access{Absolute,}.
-    var threaded = std.Io.Threaded.init(std.heap.page_allocator, .{});
-    defer threaded.deinit();
-    const io = threaded.io();
-    if (std.fs.path.isAbsolute(path)) {
-        std.Io.Dir.accessAbsolute(io, path, .{}) catch return false;
-    } else {
-        std.Io.Dir.cwd().access(io, path, .{}) catch return false;
+/// The host filesystem probe behind `helpers.detectSdlPrefix`. Every probe
+/// poisons the configure cache (see the note at the `sdl-prefix` option).
+const HostProbe = struct {
+    var graph: ?*std.Build.Graph = null;
+
+    fn dirExists(path: []const u8) bool {
+        const g = graph orelse @panic("HostProbe.graph is not set");
+        g.poisonCache();
+        if (std.fs.path.isAbsolute(path)) {
+            std.Io.Dir.accessAbsolute(g.io, path, .{}) catch return false;
+        } else {
+            std.Io.Dir.cwd().access(g.io, path, .{}) catch return false;
+        }
+        return true;
     }
-    return true;
-}
+};

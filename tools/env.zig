@@ -67,7 +67,7 @@ test "the env_file sets LABELLE_SDL2_LIB and prepends the same dir, in contract 
     try testing.expectEqual(@as(usize, 1), parsed.path_prepend.len);
     try testing.expectEqualStrings(lib, parsed.path_prepend[0]);
     // A PATH entry never carries the separator, and is absolute.
-    try testing.expect(std.mem.indexOfScalar(u8, parsed.path_prepend[0], std.fs.path.delimiter) == null);
+    try testing.expect(std.mem.findScalar(u8, parsed.path_prepend[0], std.fs.path.delimiter) == null);
     try testing.expectError(error.RelativeLibDir, writeEnvFile(a, io, file, "relative/lib"));
 }
 

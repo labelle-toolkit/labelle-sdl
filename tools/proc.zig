@@ -7,7 +7,7 @@ const stdio = @import("stdio.zig");
 /// Run `argv`, its output relayed to stderr. Returns the exit status (255
 /// for a signal).
 pub fn step(io: std.Io, a: std.mem.Allocator, argv: []const []const u8) !u8 {
-    if (builtin.os.tag == .windows) {
+    if (builtin.target.os.tag == .windows) {
         // Handing the stderr handle to a Windows child as its stdout fails
         // with NoDevice on windows-latest (labelle-web): capture, relay.
         const result = try std.process.run(a, io, .{ .argv = argv });

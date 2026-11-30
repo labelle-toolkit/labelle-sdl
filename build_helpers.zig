@@ -41,13 +41,20 @@ pub const EnvSdlPaths = struct {
     include: ?[]const u8,
 };
 
+/// Whether `LABELLE_SDL2_LIB` is in play at all: a Windows target built on
+/// a Windows host. build.zig reads the variable (and gives up the configure
+/// cache, which is not keyed on the environment) only when this is true.
+pub fn honoursEnv(target_os: std.Target.Os.Tag, host_os: std.Target.Os.Tag) bool {
+    return target_os == .windows and host_os == .windows;
+}
+
 /// Honour `LABELLE_SDL2_LIB` the same way labelle-bgfx / labelle-raylib /
 /// labelle-sokol do: only for a Windows target built on a Windows host
 /// (Zig has no default SDL2 search path for the MinGW `windows-gnu`
 /// toolchain), and only when the variable is set and non-empty. The value
 /// is the dir holding `libSDL2.dll.a` (the SDL2 MinGW devel package's
 /// `x86_64-w64-mingw32/lib`, which is what `labelle` provisions). Unlike
-/// those backends, this one `@cImport`s the SDL headers, so the sibling
+/// those backends, this one translates the SDL headers, so the sibling
 /// `include` dir is returned too. Returns null when the env var is not in
 /// play; the caller then keeps its `-Dsdl-prefix` / system-search path.
 pub fn envSdlPaths(
@@ -56,7 +63,7 @@ pub fn envSdlPaths(
     host_os: std.Target.Os.Tag,
     env_value: ?[]const u8,
 ) error{OutOfMemory}!?EnvSdlPaths {
-    if (target_os != .windows or host_os != .windows) return null;
+    if (!honoursEnv(target_os, host_os)) return null;
     const lib = env_value orelse return null;
     if (lib.len == 0) return null;
     // Always a Windows path here, so split it with the Windows rules on any

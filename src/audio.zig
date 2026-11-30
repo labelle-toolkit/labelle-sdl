@@ -1,13 +1,9 @@
 /// SDL2 audio backend — satisfies the engine AudioInterface(Impl) contract.
 /// Implemented via SDL_mixer (Mix_* API).
 const std = @import("std");
-// SDL_DISABLE_ARM_NEON_H: see src/sdl.zig for rationale (Zig 0.16 arm_neon.h
-// FP8 type mismatch on macOS arm64).
-const c = @cImport({
-    @cDefine("SDL_DISABLE_ARM_NEON_H", "1");
-    @cInclude("SDL2/SDL.h");
-    @cInclude("SDL2/SDL_mixer.h");
-});
+// SDL + SDL_mixer (src/sdl_mixer_c.h), translated to Zig by the build
+// (`addSdlBindings` in build.zig); Zig 0.17 removed `@cImport`.
+const c = @import("sdl_mixer_c");
 
 // Contract-version tags (labelle-assembler#453 item 1). The assembler emits
 // directional `@compileError` version asserts in the generated game's main.zig
@@ -22,8 +18,8 @@ pub const targets_audio_loader_contract: u32 = 1;
 const MAX_SOUNDS = 256;
 const MAX_MUSIC = 32;
 
-var sounds: [MAX_SOUNDS]?*c.Mix_Chunk = [_]?*c.Mix_Chunk{null} ** MAX_SOUNDS;
-var music_slots: [MAX_MUSIC]?*c.Mix_Music = [_]?*c.Mix_Music{null} ** MAX_MUSIC;
+var sounds: [MAX_SOUNDS]?*c.Mix_Chunk = @splat(null);
+var music_slots: [MAX_MUSIC]?*c.Mix_Music = @splat(null);
 var next_sound_id: u32 = 1;
 var next_music_id: u32 = 1;
 

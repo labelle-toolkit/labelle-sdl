@@ -33,7 +33,7 @@ pub const DecodedImage = struct {
 };
 
 /// Internal texture storage — maps id -> SDL_Texture pointer.
-var texture_slots: [MAX_TEXTURES]?*c.SDL_Texture = [_]?*c.SDL_Texture{null} ** MAX_TEXTURES;
+var texture_slots: [MAX_TEXTURES]?*c.SDL_Texture = @splat(null);
 
 pub const Color = struct {
     r: u8,
@@ -350,7 +350,7 @@ fn initFontTexture(ren: *c.SDL_Renderer) void {
     }
 
     const surface: *c.SDL_Surface = c.SDL_CreateRGBSurfaceFrom(
-        @constCast(@ptrCast(&pixels)),
+        @ptrCast(@constCast(&pixels)),
         atlas_w,
         atlas_h,
         32,
@@ -725,7 +725,7 @@ pub fn color(r: u8, g: u8, b: u8, a: u8) Color {
 pub fn loadTexture(path: [:0]const u8) !Texture {
     const ren = sdl_renderer orelse return error.LoadFailed;
 
-    // SDL_LoadBMP is a C macro that @cImport cannot translate.
+    // SDL_LoadBMP is a C macro; call what it expands to.
     // Expand it manually: SDL_LoadBMP_RW(SDL_RWFromFile(path, "rb"), 1)
     const rw = c.SDL_RWFromFile(path.ptr, "rb") orelse {
         std.log.err("SDL_RWFromFile failed for '{s}': {s}", .{ path, c.SDL_GetError() });

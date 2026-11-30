@@ -163,7 +163,7 @@ fn getCurrentFrames() []const Frame {
 }
 
 fn getAnimDuration() f32 {
-    return anim_durations[@intFromEnum(state.anim_state)];
+    return anim_durations[@backingInt(state.anim_state)];
 }
 
 var state: State = .{};
@@ -175,7 +175,7 @@ fn lerp(a: f32, b: f32, t: f32) f32 {
 }
 
 fn fmtZ(buf: []u8, comptime fmt: []const u8, args: anytype) [:0]const u8 {
-    const written = std.fmt.bufPrint(buf, fmt, args) catch buf[0..0];
+    const written = std.mem.print(buf, fmt, args) catch buf[0..0];
     // Ensure zero-termination using the sentinel already in the array type.
     // Since buf comes from a [N:0]u8 field, buf[written.len] is valid.
     buf[written.len] = 0;

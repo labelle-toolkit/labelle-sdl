@@ -180,13 +180,13 @@ pub const Run = struct {
     fields: ?project.Fields,
     fetcher: sdl2.Fetcher,
     /// The host OS; a parameter so tests exercise the Windows paths anywhere.
-    os: std.Target.Os.Tag = builtin.os.tag,
+    os: std.Target.Os.Tag = builtin.target.os.tag,
     release: sdl2.Release = sdl2.pinned,
 };
 
 fn describe(a: std.mem.Allocator, fields: ?project.Fields) []const u8 {
     const f = fields orelse return "no project: library only";
-    return std.fmt.allocPrint(a, "backend {s}, gamepad {s}", .{ f.backendName(), f.gamepad orelse "auto" }) catch "project";
+    return a.print("backend {s}, gamepad {s}", .{ f.backendName(), f.gamepad orelse "auto" }) catch "project";
 }
 
 /// `before generate`: provision on Windows and contribute LABELLE_SDL2_LIB.
@@ -278,7 +278,7 @@ fn doctorCommand(r: Run, json: bool, fix: bool) !bool {
 const testing = std.testing;
 
 fn contextFor(kind: Kind, id: []const u8, step: ?contract.Step, phase: ?contract.Phase, has_project: bool) contract.Context {
-    const root = if (builtin.os.tag == .windows) "C:/p" else "/p";
+    const root = if (builtin.target.os.tag == .windows) "C:/p" else "/p";
     return .{
         .contract_version = contract.version,
         .invocation = .{ .kind = kind, .id = id, .step = step, .phase = phase },
@@ -339,26 +339,26 @@ test "routes mirror plugin.labelle" {
     var hooks: usize = 0;
     for (routes) |r| {
         const needle = switch (r.kind) {
-            .command => try std.fmt.allocPrint(a, ".name = \"{s}\", {s}", .{ r.id, tool }),
-            .hook => try std.fmt.allocPrint(a, ".id = \"{s}\", .step = .{s}, .target = \"{s}\", .when = .{s}, {s}", .{
+            .command => try a.print(".name = \"{s}\", {s}", .{ r.id, tool }),
+            .hook => try a.print(".id = \"{s}\", .step = .{s}, .target = \"{s}\", .when = .{s}, {s}", .{
                 r.id, @tagName(r.step.?), target, @tagName(r.phase.?), tool,
             }),
         };
         defer a.free(needle);
-        try testing.expect(std.mem.indexOf(u8, manifest, needle) != null);
+        try testing.expect(std.mem.find(u8, manifest, needle) != null);
         switch (r.kind) {
             .command => commands += 1,
             .hook => hooks += 1,
         }
     }
-    const declared = manifest[std.mem.indexOf(u8, manifest, ".commands = .{").?..];
+    const declared = manifest[std.mem.find(u8, manifest, ".commands = .{").?..];
     try testing.expectEqual(commands, std.mem.count(u8, declared, ".name = \""));
     try testing.expectEqual(hooks, std.mem.count(u8, declared, ".id = \""));
-    try testing.expect(std.mem.indexOf(u8, manifest, ".name = \"sdl2\"") != null);
-    try testing.expect(std.mem.indexOf(u8, manifest, ".namespace = \"sdl2\"") != null);
-    try testing.expect(std.mem.indexOf(u8, manifest, ".command_contract = \">=1.3.0 <1.6.0\"") != null);
+    try testing.expect(std.mem.find(u8, manifest, ".name = \"sdl2\"") != null);
+    try testing.expect(std.mem.find(u8, manifest, ".namespace = \"sdl2\"") != null);
+    try testing.expect(std.mem.find(u8, manifest, ".command_contract = \">=1.3.0 <1.6.0\"") != null);
     // No targets of its own: `desktop` is core-owned.
-    try testing.expect(std.mem.indexOf(u8, manifest, ".targets") == null);
+    try testing.expect(std.mem.find(u8, manifest, ".targets") == null);
 }
 
 test "the wire range is 1.3.x to 1.5.x" {

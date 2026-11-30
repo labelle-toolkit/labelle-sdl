@@ -23,9 +23,9 @@ const proc = @import("proc.zig");
 /// The layout of everything under `cache_dir`; bump on an incompatible change.
 pub const layout = "sdl2-v1";
 pub const marker_name = ".labelle-sdl2.json";
-pub const is_windows = builtin.os.tag == .windows;
+pub const is_windows = builtin.target.os.tag == .windows;
 /// `<os>-<arch>` of this host: one cache may serve several machines.
-pub const host_key = @tagName(builtin.os.tag) ++ "-" ++ @tagName(builtin.cpu.arch);
+pub const host_key = @tagName(builtin.target.os.tag) ++ "-" ++ @tagName(builtin.target.cpu.arch);
 
 /// One pinned SDL2 dev package.
 pub const Release = struct {
@@ -59,7 +59,7 @@ pub const pinned: Release = .{
         SDL2_VERSION ++ "/SDL2-devel-" ++ SDL2_VERSION ++ "-mingw.tar.gz",
     .sha256 = "0590db0a47b564aab92499ed03eaa75db9aee17c371080caa3b05df9d49d9ff9",
     .root = "SDL2-" ++ SDL2_VERSION,
-    .mingw = mingwTriple(builtin.cpu.arch),
+    .mingw = mingwTriple(builtin.target.cpu.arch),
 };
 
 pub const import_lib = "libSDL2.dll.a";
@@ -95,7 +95,7 @@ fn systemExtract(_: ?*anyopaque, io: std.Io, a: std.mem.Allocator, archive: []co
 /// `<cache_dir>/sdl2-v1/<host>/<version>-<sha12>`: the install directory
 /// of `release` for this host.
 pub fn installDir(a: std.mem.Allocator, cache_dir: []const u8, release: Release) ![]const u8 {
-    const id = try std.fmt.allocPrint(a, "{s}-{s}", .{ release.version, release.sha256[0..12] });
+    const id = try a.print("{s}-{s}", .{ release.version, release.sha256[0..12] });
     return std.fs.path.join(a, &.{ cache_dir, layout, host_key, id });
 }
 
@@ -111,7 +111,7 @@ pub fn exists(io: std.Io, path: []const u8) bool {
 }
 
 /// A complete install: the marker (written last, before the rename) and
-/// the files the link, the `@cImport`s and the launch need. A damaged one
+/// the files the link, the SDL bindings and the launch need. A damaged one
 /// is reinstalled by the next `ensure`.
 pub fn complete(a: std.mem.Allocator, io: std.Io, install: []const u8, release: Release) bool {
     const lib = libDirOf(a, install, release) catch return false;
@@ -139,7 +139,7 @@ pub const EnsureOptions = struct {
 pub fn ensure(a: std.mem.Allocator, io: std.Io, fetcher: Fetcher, cache_dir: []const u8, release: Release, opts: EnsureOptions) ![]const u8 {
     const cwd = std.Io.Dir.cwd();
     const triple = release.mingw orelse {
-        std.debug.print("labelle-sdl2: unsupported host architecture ({s}): the SDL2 MinGW package ships x86_64 and i686 builds only; set LABELLE_SDL2_LIB to an SDL2 for this architecture\n", .{@tagName(builtin.cpu.arch)});
+        std.debug.print("labelle-sdl2: unsupported host architecture ({s}): the SDL2 MinGW package ships x86_64 and i686 builds only; set LABELLE_SDL2_LIB to an SDL2 for this architecture\n", .{@tagName(builtin.target.cpu.arch)});
         return error.Sdl2UnsupportedHostArch;
     };
     const dir = try installDir(a, cache_dir, release);
@@ -154,7 +154,7 @@ pub fn ensure(a: std.mem.Allocator, io: std.Io, fetcher: Fetcher, cache_dir: []c
     }
     const parent = std.fs.path.dirname(dir).?;
     try cwd.createDirPath(io, parent);
-    const lock_path = try std.fmt.allocPrint(a, "{s}.lock", .{dir});
+    const lock_path = try a.print("{s}.lock", .{dir});
     const lock = cwd.createFile(io, lock_path, .{ .truncate = false, .lock = .exclusive }) catch |err| {
         std.debug.print("labelle-sdl2: could not lock {s}: {s}\n", .{ lock_path, @errorName(err) });
         return error.Sdl2InstallLockFailed;
@@ -166,12 +166,12 @@ pub fn ensure(a: std.mem.Allocator, io: std.Io, fetcher: Fetcher, cache_dir: []c
         return libDirOf(a, dir, release);
     }
     // Holding the lock: any staging sibling is an interrupted install's.
-    const stale_prefix = try std.fmt.allocPrint(a, "{s}.tmp-", .{std.fs.path.basename(dir)});
+    const stale_prefix = try a.print("{s}.tmp-", .{std.fs.path.basename(dir)});
     removeStale(a, io, parent, stale_prefix);
 
     var rnd: [8]u8 = undefined;
     io.random(&rnd);
-    const staging = try std.fmt.allocPrint(a, "{s}.tmp-{x}", .{ dir, std.mem.readInt(u64, &rnd, .little) });
+    const staging = try a.print("{s}.tmp-{x}", .{ dir, std.mem.readInt(u64, &rnd, .little) });
     defer cwd.deleteTree(io, staging) catch {};
     try cwd.createDirPath(io, staging);
 
@@ -243,7 +243,7 @@ pub fn verifySha256(a: std.mem.Allocator, io: std.Io, path: []const u8, expected
 
 /// Package-manager guidance where the provider does not provision.
 pub fn printGuidance() void {
-    switch (builtin.os.tag) {
+    switch (builtin.target.os.tag) {
         .linux => std.debug.print(
             \\  SDL2 comes from your system package manager:
             \\    sudo apt install libsdl2-dev libsdl2-mixer-dev    # Debian/Ubuntu
@@ -414,12 +414,12 @@ test "ensure installs once, arranges lib/ for the linker and leaves no staging" 
     var parent = try std.Io.Dir.cwd().openDir(io, std.fs.path.dirname(dir).?, .{ .iterate = true });
     defer parent.close(io);
     var it = parent.iterate();
-    while (try it.next(io)) |entry| try testing.expect(std.mem.indexOf(u8, entry.name, ".tmp-") == null);
+    while (try it.next(io)) |entry| try testing.expect(std.mem.find(u8, entry.name, ".tmp-") == null);
     try testing.expect(!exists(io, try std.fs.path.join(a, &.{ dir, "SDL2-devel-mingw.tar.gz" })));
     // The marker records the identity.
     const marker = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(a, &.{ dir, marker_name }), a, .limited(4096));
-    try testing.expect(std.mem.indexOf(u8, marker, "\"layout\":\"sdl2-v1\"") != null);
-    try testing.expect(std.mem.indexOf(u8, marker, release.sha256) != null);
+    try testing.expect(std.mem.find(u8, marker, "\"layout\":\"sdl2-v1\"") != null);
+    try testing.expect(std.mem.find(u8, marker, release.sha256) != null);
 }
 
 test "ensure refuses a checksum mismatch, a broken layout and an offline miss, installing nothing" {
@@ -462,14 +462,14 @@ test "a tree without the marker is absent; stale staging is cleared under the lo
     try Fake.touch(io, a, &.{ lib, import_lib });
     try Fake.touch(io, a, &.{ lib, dll_name });
     try testing.expect(!complete(a, io, dir, release));
-    const stale = try std.fmt.allocPrint(a, "{s}.tmp-dead", .{dir});
+    const stale = try a.print("{s}.tmp-dead", .{dir});
     try Fake.touch(io, a, &.{ stale, "partial" });
     _ = try ensure(a, io, fake.fetcher(), cache, release, .{});
     try testing.expectEqual(@as(usize, 1), fake.downloads);
     try testing.expect(!exists(io, stale));
     try testing.expect(complete(a, io, dir, release));
     // The lock file stays (harmless); it is not an install.
-    try testing.expect(exists(io, try std.fmt.allocPrint(a, "{s}.lock", .{dir})));
+    try testing.expect(exists(io, try a.print("{s}.lock", .{dir})));
 }
 
 test "verifySha256 hashes the archive bytes" {

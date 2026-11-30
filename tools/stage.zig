@@ -76,7 +76,7 @@ pub const Outcome = union(enum) {
 /// build replaces or removes only a copy that is still exactly what it
 /// staged — never a DLL the user put there or replaced.
 fn markerPath(a: std.mem.Allocator, bin_dir: []const u8, name: []const u8) ![]const u8 {
-    const file = try std.fmt.allocPrint(a, ".{s}.labelle-sdl2", .{name});
+    const file = try a.print(".{s}.labelle-sdl2", .{name});
     return std.fs.path.join(a, &.{ bin_dir, file });
 }
 
@@ -89,7 +89,7 @@ fn digestOf(a: std.mem.Allocator, io: std.Io, path: []const u8) ?[]const u8 {
     defer a.free(bytes);
     var sum: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(bytes, &sum, .{});
-    return std.fmt.allocPrint(a, "{d} {s}", .{ bytes.len, &std.fmt.bytesToHex(sum, .lower) }) catch null;
+    return a.print("{d} {s}", .{ bytes.len, &std.fmt.bytesToHex(sum, .lower) }) catch null;
 }
 
 /// What the marker says was staged, or null (absent, or an older format).
@@ -146,7 +146,7 @@ pub fn stageDll(a: std.mem.Allocator, io: std.Io, bin_dir: []const u8, name: []c
     // Replacing our own earlier copy: keep it aside until the new copy and
     // its marker are both committed, and put it back if either fails (its
     // marker is untouched until then, so the pair stays consistent).
-    const backup = try std.fmt.allocPrint(a, "{s}.labelle-sdl2-old", .{dst});
+    const backup = try a.print("{s}.labelle-sdl2-old", .{dst});
     if (present) {
         cwd.deleteFile(io, backup) catch {};
         cwd.rename(dst, cwd, backup, io) catch |err| {
@@ -495,12 +495,12 @@ test "replacing our DLL keeps the previous one when recording the new one fails"
     // v1 is back, still ours (its marker untouched), and no backup is left.
     try testing.expectEqualStrings("provider v1", try std.Io.Dir.cwd().readFileAlloc(io, dst, a, .limited(64)));
     try testing.expectEqualStrings(digestOf(a, io, dst).?, recorded(a, io, try markerPath(a, bin, "SDL2.dll")).?);
-    try testing.expect(!sdl2.exists(io, try std.fmt.allocPrint(a, "{s}.labelle-sdl2-old", .{dst})));
+    try testing.expect(!sdl2.exists(io, try a.print("{s}.labelle-sdl2-old", .{dst})));
     // Once recording works, v2 replaces it and the backup is cleaned up.
     fail_marker_write_for_test = false;
     _ = (try stageDll(a, io, bin, sdl2.dll_name, lib, null)).staged;
     try testing.expectEqualStrings("provider v2", try std.Io.Dir.cwd().readFileAlloc(io, dst, a, .limited(64)));
-    try testing.expect(!sdl2.exists(io, try std.fmt.allocPrint(a, "{s}.labelle-sdl2-old", .{dst})));
+    try testing.expect(!sdl2.exists(io, try a.print("{s}.labelle-sdl2-old", .{dst})));
 }
 
 test "a stale marker that can't be removed fails the stage instead of lingering" {
