@@ -14,8 +14,8 @@ const gfx = @import("gfx");
 /// makes a SIGNATURE/type drift between a backend decl and the contract fail at
 /// this proof instead of only later in a generated adapter (codex/#502 review).
 fn forceMethods(comptime T: type) void {
-    for (@typeInfo(T).@"struct".decls) |decl| {
-        const member = @field(T, decl.name);
+    for (@typeInfo(T).@"struct".decl_names) |decl_name| {
+        const member = @field(T, decl_name);
         if (@typeInfo(@TypeOf(member)) == .@"fn") _ = &member;
     }
 }

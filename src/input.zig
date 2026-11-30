@@ -31,13 +31,13 @@ const MAX_GAMEPADS = 8;
 /// storms are rare; 32 is comfortably more than a single frame ever sees.
 const GAMEPAD_EVENT_RING = 32;
 
-var keys_down: [MAX_KEYS]bool = [_]bool{false} ** MAX_KEYS;
-var keys_pressed: [MAX_KEYS]bool = [_]bool{false} ** MAX_KEYS;
-var keys_released: [MAX_KEYS]bool = [_]bool{false} ** MAX_KEYS;
+var keys_down: [MAX_KEYS]bool = @splat(false);
+var keys_pressed: [MAX_KEYS]bool = @splat(false);
+var keys_released: [MAX_KEYS]bool = @splat(false);
 
-var mouse_down: [MAX_MOUSE_BUTTONS]bool = [_]bool{false} ** MAX_MOUSE_BUTTONS;
-var mouse_pressed: [MAX_MOUSE_BUTTONS]bool = [_]bool{false} ** MAX_MOUSE_BUTTONS;
-var mouse_released: [MAX_MOUSE_BUTTONS]bool = [_]bool{false} ** MAX_MOUSE_BUTTONS;
+var mouse_down: [MAX_MOUSE_BUTTONS]bool = @splat(false);
+var mouse_pressed: [MAX_MOUSE_BUTTONS]bool = @splat(false);
+var mouse_released: [MAX_MOUSE_BUTTONS]bool = @splat(false);
 
 var mouse_x: f32 = 0;
 var mouse_y: f32 = 0;
@@ -53,14 +53,14 @@ var mouse_wheel: f32 = 0;
 const GamepadSlot = struct {
     controller: ?*c.SDL_GameController = null,
     instance_id: c.SDL_JoystickID = 0,
-    prev_buttons: [GAMEPAD_BUTTON_COUNT]bool = [_]bool{false} ** GAMEPAD_BUTTON_COUNT,
-    cur_buttons: [GAMEPAD_BUTTON_COUNT]bool = [_]bool{false} ** GAMEPAD_BUTTON_COUNT,
+    prev_buttons: [GAMEPAD_BUTTON_COUNT]bool = @splat(false),
+    cur_buttons: [GAMEPAD_BUTTON_COUNT]bool = @splat(false),
 };
 
 /// Engine GamepadButton has indices 0..17 (see labelle-engine input_types).
 const GAMEPAD_BUTTON_COUNT = 18;
 
-var gamepad_slots: [MAX_GAMEPADS]GamepadSlot = [_]GamepadSlot{.{}} ** MAX_GAMEPADS;
+var gamepad_slots: [MAX_GAMEPADS]GamepadSlot = @splat(.{});
 var gamepad_subsystem_ready: bool = false;
 
 /// Hotplug event ring buffer. Producers (handleEvent) push; pollGamepadEvents
@@ -78,10 +78,10 @@ var gamepad_ring_len: usize = 0;
 /// before the pump would lag a frame and miss brief taps. Call
 /// snapshotGamepads() after the event pump instead.
 pub fn newFrame() void {
-    keys_pressed = [_]bool{false} ** MAX_KEYS;
-    keys_released = [_]bool{false} ** MAX_KEYS;
-    mouse_pressed = [_]bool{false} ** MAX_MOUSE_BUTTONS;
-    mouse_released = [_]bool{false} ** MAX_MOUSE_BUTTONS;
+    keys_pressed = @splat(false);
+    keys_released = @splat(false);
+    mouse_pressed = @splat(false);
+    mouse_released = @splat(false);
     mouse_wheel = 0;
 }
 

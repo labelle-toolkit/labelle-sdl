@@ -68,13 +68,13 @@ pub const Error = error{ProjectFileInvalid} || std.mem.Allocator.Error;
 /// CLI and assembler would refuse it too, and guessing could download SDL2
 /// for nothing or skip it when needed.
 pub fn parseFields(a: std.mem.Allocator, source: [:0]const u8) Error!Fields {
-    var ast = try std.zig.Ast.parse(a, source, .zon);
+    var ast = try std.zig.Ast.parse(a, source, .{ .mode = .zon });
     defer ast.deinit(a);
     if (ast.errors.len != 0) return error.ProjectFileInvalid;
     const zoir = try std.zig.ZonGen.generate(a, ast, .{});
     defer zoir.deinit(a);
     if (zoir.hasCompileErrors()) return error.ProjectFileInvalid;
-    const root = std.zig.Zoir.Node.Index.root.get(zoir);
+    const root = std.zig.Zoir.Node.Index.root.get(&zoir);
     const top = switch (root) {
         .struct_literal => |s| s,
         .empty_literal => return .{},
@@ -82,12 +82,12 @@ pub fn parseFields(a: std.mem.Allocator, source: [:0]const u8) Error!Fields {
     };
     var out: Fields = .{};
     for (top.names, 0..) |name_nts, i| {
-        const name = name_nts.get(zoir);
-        const value = top.vals.at(@intCast(i)).get(zoir);
+        const name = name_nts.get(&zoir);
+        const value = top.vals.at(@intCast(i)).get(&zoir);
         if (std.mem.eql(u8, name, "backend")) {
-            out.backend = try enumTag(a, zoir, value);
+            out.backend = try enumTag(a, &zoir, value);
         } else if (std.mem.eql(u8, name, "gamepad")) {
-            out.gamepad = try enumTag(a, zoir, value);
+            out.gamepad = try enumTag(a, &zoir, value);
         } else if (std.mem.eql(u8, name, "backend_package")) {
             const pkg = switch (value) {
                 .struct_literal => |s| s,
@@ -95,8 +95,8 @@ pub fn parseFields(a: std.mem.Allocator, source: [:0]const u8) Error!Fields {
                 else => return error.ProjectFileInvalid,
             };
             for (pkg.names, 0..) |pkg_name, j| {
-                if (!std.mem.eql(u8, pkg_name.get(zoir), "name")) continue;
-                switch (pkg.vals.at(@intCast(j)).get(zoir)) {
+                if (!std.mem.eql(u8, pkg_name.get(&zoir), "name")) continue;
+                switch (pkg.vals.at(@intCast(j)).get(&zoir)) {
                     .string_literal => |s| out.backend_package = try a.dupe(u8, s),
                     else => return error.ProjectFileInvalid,
                 }
@@ -106,7 +106,7 @@ pub fn parseFields(a: std.mem.Allocator, source: [:0]const u8) Error!Fields {
     return out;
 }
 
-fn enumTag(a: std.mem.Allocator, zoir: std.zig.Zoir, value: std.zig.Zoir.Node) Error![]const u8 {
+fn enumTag(a: std.mem.Allocator, zoir: *const std.zig.Zoir, value: std.zig.Zoir.Node) Error![]const u8 {
     return switch (value) {
         .enum_literal => |tag| try a.dupe(u8, tag.get(zoir)),
         else => error.ProjectFileInvalid,

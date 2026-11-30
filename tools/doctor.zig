@@ -84,7 +84,7 @@ fn pending(a: std.mem.Allocator, base: Item, in: Inputs) Item {
     item.fixable = true;
     item.size_mb = install_size_mb;
     item.action = install_action;
-    item.detail = std.fmt.allocPrint(a, "SDL2 {s} not installed yet; the next desktop build installs it into {s}", .{ sdl2.SDL2_VERSION, in.install_dir }) catch in.install_dir;
+    item.detail = a.print("SDL2 {s} not installed yet; the next desktop build installs it into {s}", .{ sdl2.SDL2_VERSION, in.install_dir }) catch in.install_dir;
     if (in.offline) item.hint = "LABELLE_OFFLINE is set: run `labelle sdl2 install` with network access, or set LABELLE_SDL2_LIB";
     return item;
 }
@@ -96,15 +96,15 @@ pub fn checkLib(a: std.mem.Allocator, p: Probe, in: Inputs) Item {
         .windows => {
             if (in.user_lib) |dir| {
                 if (p.exists(p.ctx, join(a, &.{ dir, sdl2.import_lib }))) {
-                    item.detail = std.fmt.allocPrint(a, "LABELLE_SDL2_LIB: {s}", .{dir}) catch dir;
+                    item.detail = a.print("LABELLE_SDL2_LIB: {s}", .{dir}) catch dir;
                     return item;
                 }
                 item.ok = false;
-                item.hint = std.fmt.allocPrint(a, "LABELLE_SDL2_LIB={s} has no {s}: point it at the SDL2 MinGW package's x86_64-w64-mingw32\\lib, or unset it to let the provider install SDL2", .{ dir, sdl2.import_lib }) catch "LABELLE_SDL2_LIB has no libSDL2.dll.a";
+                item.hint = a.print("LABELLE_SDL2_LIB={s} has no {s}: point it at the SDL2 MinGW package's x86_64-w64-mingw32\\lib, or unset it to let the provider install SDL2", .{ dir, sdl2.import_lib }) catch "LABELLE_SDL2_LIB has no libSDL2.dll.a";
                 return item;
             }
             if (in.cache_lib) |dir| {
-                item.detail = std.fmt.allocPrint(a, "provider cache: {s}", .{dir}) catch dir;
+                item.detail = a.print("provider cache: {s}", .{dir}) catch dir;
                 return item;
             }
             if (!in.host_supported) {
@@ -149,7 +149,7 @@ pub fn checkDll(a: std.mem.Allocator, io: std.Io, p: Probe, in: Inputs) Item {
     const base: Item = .{ .id = "sdl2-dll", .name = "SDL2.dll for runtime", .ok = true };
     var item = base;
     if (stage.locateDll(a, io, sdl2.dll_name, in.user_lib, in.cache_lib)) |dll| {
-        item.detail = std.fmt.allocPrint(a, "{s} (staged beside the game exe after each desktop build)", .{dll}) catch dll;
+        item.detail = a.print("{s} (staged beside the game exe after each desktop build)", .{dll}) catch dll;
         return item;
     }
     if (p.on_path(p.ctx, sdl2.dll_name)) |dll| {
@@ -221,7 +221,7 @@ pub fn checkMixer(a: std.mem.Allocator, p: Probe, in: Inputs) Item {
                         join(a, &.{ dir, "..", "bin", stage.mixer_dll_name }),
                     }) orelse p.on_path(p.ctx, stage.mixer_dll_name);
                     if (dll) |d| {
-                        item.detail = std.fmt.allocPrint(a, "{s} (runtime: {s})", .{ dir, d }) catch dir;
+                        item.detail = a.print("{s} (runtime: {s})", .{ dir, d }) catch dir;
                         return item;
                     }
                     item.ok = false;
@@ -397,17 +397,17 @@ test "Windows: nothing installed is pending (ok) online, a failure offline" {
     var lib = checkLib(a, m.probe(), in);
     try testing.expect(lib.ok and lib.fixable);
     try testing.expectEqualStrings("labelle sdl2 install", lib.action.?);
-    try testing.expect(std.mem.indexOf(u8, lib.detail.?, "next desktop build") != null);
+    try testing.expect(std.mem.find(u8, lib.detail.?, "next desktop build") != null);
     in.offline = true;
     lib = checkLib(a, m.probe(), in);
     try testing.expect(!lib.ok);
-    try testing.expect(std.mem.indexOf(u8, lib.hint.?, "LABELLE_OFFLINE") != null);
+    try testing.expect(std.mem.find(u8, lib.hint.?, "LABELLE_OFFLINE") != null);
     try testing.expect(!(try capability(a, testing.io, m.probe(), in)).ok);
     // An ARM64 host has no package build: a failure, not "the next build".
     in.offline = false;
     in.host_supported = false;
     lib = checkLib(a, m.probe(), in);
-    try testing.expect(!lib.ok and std.mem.indexOf(u8, lib.hint.?, "unsupported host architecture") != null);
+    try testing.expect(!lib.ok and std.mem.find(u8, lib.hint.?, "unsupported host architecture") != null);
 }
 
 test "Windows: the user's LABELLE_SDL2_LIB wins and is checked; the cache is next" {
@@ -428,7 +428,7 @@ test "Windows: the user's LABELLE_SDL2_LIB wins and is checked; the cache is nex
     // The mixer import lib without its DLL is not healthy; PATH counts.
     var no_mixer_dll: FakeMachine = .{ .files = &.{ implib, mixer, header } };
     const m = checkMixer(a, no_mixer_dll.probe(), in);
-    try testing.expect(!m.ok and std.mem.indexOf(u8, m.hint.?, "SDL2_mixer.dll") != null);
+    try testing.expect(!m.ok and std.mem.find(u8, m.hint.?, "SDL2_mixer.dll") != null);
     var mixer_on_path: FakeMachine = .{ .files = &.{ implib, mixer }, .path_dll = "C:/bin/SDL2_mixer.dll" };
     try testing.expect(checkMixer(a, mixer_on_path.probe(), in).ok);
     // A user value without the import lib is a failure, not a fallback.
@@ -443,7 +443,7 @@ test "Windows: the user's LABELLE_SDL2_LIB wins and is checked; the cache is nex
     in.user_lib = null;
     const lib = checkLib(a, bad.probe(), in);
     try testing.expect(lib.ok);
-    try testing.expect(std.mem.indexOf(u8, lib.detail.?, "provider cache") != null);
+    try testing.expect(std.mem.find(u8, lib.detail.?, "provider cache") != null);
     try testing.expect(!checkMixer(a, bad.probe(), in).ok);
     // The DLL: on PATH counts when nothing else has it.
     var path_dll: FakeMachine = .{ .path_dll = "C:/Windows/SDL2.dll" };
@@ -464,12 +464,12 @@ test "Linux and macOS: pkg-config / system paths / Homebrew, as in the CLI" {
     try testing.expect(!checkMixer(a, so.probe(), linux).ok);
     var empty: FakeMachine = .{};
     const miss = checkLib(a, empty.probe(), linux);
-    try testing.expect(!miss.ok and std.mem.indexOf(u8, miss.hint.?, "apt install libsdl2-dev") != null);
+    try testing.expect(!miss.ok and std.mem.find(u8, miss.hint.?, "apt install libsdl2-dev") != null);
     const mac = inputs(.macos, true);
     var brew: FakeMachine = .{ .files = &.{ "/opt/homebrew/lib/libSDL2.dylib", "/opt/homebrew/include/SDL2/SDL.h", "/opt/homebrew/lib/libSDL2_mixer.dylib" } };
     try testing.expect((try capability(a, testing.io, brew.probe(), mac)).ok);
     const nobrew = checkLib(a, empty.probe(), mac);
-    try testing.expect(!nobrew.ok and std.mem.indexOf(u8, nobrew.hint.?, "brew install sdl2") != null);
+    try testing.expect(!nobrew.ok and std.mem.find(u8, nobrew.hint.?, "brew install sdl2") != null);
 }
 
 test "the JSON capability object has the aggregate shape" {
@@ -480,5 +480,5 @@ test "the JSON capability object has the aggregate shape" {
     const cap = try capability(a, testing.io, m.probe(), inputs(.macos, false));
     const text = try std.json.Stringify.valueAlloc(a, cap, .{});
     try testing.expect(std.mem.startsWith(u8, text, "{\"id\":\"sdl2\",\"required\":true,\"ok\":true,\"items\":[{\"id\":\"sdl2-lib\""));
-    try testing.expect(std.mem.indexOf(u8, text, "\"fixable\":false,\"size_mb\":0,\"action\":null") != null);
+    try testing.expect(std.mem.find(u8, text, "\"fixable\":false,\"size_mb\":0,\"action\":null") != null);
 }
