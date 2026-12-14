@@ -138,6 +138,13 @@ pub fn build(b: *std.Build) void {
     audio_mod.addImport("sdl", sdl_mod);
     addSdlPaths(b, audio_mod, sdl_paths);
     addSdlBindings(b, audio_mod, "sdl_mixer_c", b.path("src/sdl_mixer_c.h"), target, optimize, sdl_paths);
+    // audio.zig calls Mix_* directly, so the module links SDL2_mixer itself,
+    // the same way window_mod links SDL2 below: the link reaches the
+    // consumer exe through the import. The generated build.zig links nothing
+    // for this backend (link.txt is empty), so without this every game that
+    // uses audio failed with `undefined symbol: Mix_FreeChunk` (#16). Only
+    // this module uses SDL_mixer, so there is no duplicate entry.
+    audio_mod.linkSystemLibrary("SDL2_mixer", .{});
 
     // ── Window backend module ───────────────────────────────────────
     const window_mod = b.addModule("window", .{
@@ -212,6 +219,23 @@ pub fn build(b: *std.Build) void {
     addSdlPaths(b, window_mod, sdl_paths);
     window_mod.linkSystemLibrary("SDL2", .{});
     test_step.dependOn(&window_tests.step);
+
+    // ── Audio link check (#16) ──────────────────────────────────────
+    // Builds a test binary that imports ONLY the audio module and links
+    // SDL2 by hand, exactly like a generated game, whose SDL2 comes from
+    // window_mod and which links nothing else. It references the Mix_*
+    // callers, so it fails to link if audio_mod stops carrying SDL2_mixer.
+    // It is run, not just compiled: a compile step whose binary nothing uses
+    // is only type-checked, and the missing symbols only show at link time.
+    const audio_link_mod = b.createModule(.{
+        .root_source_file = b.path("src/audio_link_check.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "audio", .module = audio_mod }},
+    });
+    addSdlPaths(b, audio_link_mod, sdl_paths);
+    audio_link_mod.linkSystemLibrary("SDL2", .{});
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = audio_link_mod })).step);
 
     // ── labelle-core contract conformance self-check (#502) ─────────
     // Test-only module that imports labelle-core and compile-proves this
