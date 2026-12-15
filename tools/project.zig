@@ -7,9 +7,9 @@
 //! changes nothing for a project:
 //!
 //!   needs SDL2  <=>  backend == sdl
-//!                or (backend in {raylib, sokol, bgfx} and .gamepad != .none)
+//!                or (backend in {raylib, bgfx} and .gamepad != .none)
 //!
-//! The `sdl` backend links SDL2 as its renderer; raylib, sokol and bgfx link
+//! The `sdl` backend links SDL2 as its renderer; raylib and bgfx link
 //! it for the shared desktop gamepad source unless the project opts out with
 //! `.gamepad = .none` (the default is `.auto`). The backend is `.backend`
 //! when given, else `.backend_package.name`, else `bgfx` (the CLI's
@@ -25,7 +25,7 @@ const std = @import("std");
 pub const default_backend = "bgfx";
 
 /// The backends whose desktop gamepad source is SDL2.
-const gamepad_backends = [_][]const u8{ "raylib", "sokol", "bgfx" };
+const gamepad_backends = [_][]const u8{ "raylib", "bgfx" };
 
 pub const Fields = struct {
     /// `.backend = .<tag>`, as the tag name.
@@ -128,17 +128,18 @@ fn needs(source: [:0]const u8) !bool {
     return (try parseFields(arena.allocator(), source)).needsSdl2();
 }
 
-test "the CLI's wants_sdl2 table: sdl always, raylib/sokol/bgfx unless .gamepad = .none" {
+test "the CLI's wants_sdl2 table: sdl always, raylib/bgfx unless .gamepad = .none" {
     try std.testing.expect(try needs(".{ .name = \"g\", .backend = .sdl }"));
     try std.testing.expect(try needs(".{ .name = \"g\", .backend = .sdl, .gamepad = .none }"));
     for ([_][:0]const u8{
         ".{ .name = \"g\", .backend = .raylib }",
-        ".{ .name = \"g\", .backend = .sokol, .gamepad = .auto }",
+        ".{ .name = \"g\", .backend = .raylib, .gamepad = .auto }",
         ".{ .name = \"g\", .backend = .bgfx }",
     }) |src| try std.testing.expect(try needs(src));
     for ([_][:0]const u8{
         ".{ .name = \"g\", .backend = .raylib, .gamepad = .none }",
-        ".{ .name = \"g\", .backend = .sokol, .gamepad = .none }",
+        // sokol was removed (labelle-assembler#913): no longer a gamepad backend.
+        ".{ .name = \"g\", .backend = .sokol }",
         ".{ .name = \"g\", .backend = .bgfx, .gamepad = .none }",
         ".{ .name = \"g\", .backend = .wgpu }",
         ".{ .name = \"g\", .backend = .null }",
@@ -209,9 +210,9 @@ test "load reads project_dir/project.labelle" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(io, .{ .sub_path = "project.labelle", .data = ".{ .name = \"g\", .backend = .sokol }" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "project.labelle", .data = ".{ .name = \"g\", .backend = .raylib }" });
     const dir = try tmp.dir.realPathFileAlloc(io, ".", a);
     const f = try load(a, io, dir);
-    try std.testing.expectEqualStrings("sokol", f.backendName());
+    try std.testing.expectEqualStrings("raylib", f.backendName());
     try std.testing.expect(f.needsSdl2());
 }

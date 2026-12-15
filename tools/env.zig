@@ -1,6 +1,6 @@
 //! The `env` hook's environment contribution (contract §2 "Environment
 //! contributions"): `LABELLE_SDL2_LIB`, the variable labelle-bgfx,
-//! labelle-raylib, labelle-sokol and labelle-sdl read on Windows, plus the
+//! labelle-raylib and labelle-sdl read on Windows, plus the
 //! same directory (it holds `SDL2.dll`) in front of PATH — what the CLI's
 //! `autoWireEnv` set, now carried by the hook instead of the CLI process.
 const std = @import("std");
