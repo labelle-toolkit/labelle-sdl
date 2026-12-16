@@ -23,9 +23,8 @@ pub const Texture = struct {
     height: i32,
 };
 
-/// CPU-decoded image owned by the caller's allocator. See sokol's
-/// `DecodedImage` doc-comment for why this is defined per-backend
-/// instead of imported from labelle-gfx — same reasoning applies.
+/// CPU-decoded image owned by the caller's allocator. Defined per-backend
+/// instead of imported from labelle-gfx, as in the other backends.
 pub const DecodedImage = struct {
     pixels: []u8,
     width: u32,

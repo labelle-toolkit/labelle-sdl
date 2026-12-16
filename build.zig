@@ -77,18 +77,21 @@ pub fn build(b: *std.Build) void {
 
     // Windows: honour `LABELLE_SDL2_LIB` (the dir holding `libSDL2.dll.a`,
     // e.g. the SDL2 MinGW devel package's `x86_64-w64-mingw32/lib` that
-    // `labelle` provisions) — same contract as labelle-bgfx / labelle-raylib.
+    // `labelle` provisions) — same contract as labelle-bgfx.
     // Its sibling `include` dir is added too, for the SDL bindings. Applied
-    // on top of `-Dsdl-prefix`; ignored off Windows and when cross-compiling
-    // (where the variable is not even read, see the cache note above).
-    const env_sdl2_lib: ?[]const u8 = if (helpers.honoursEnv(target.result.os.tag, builtin.target.os.tag)) env: {
+    // on top of `-Dsdl-prefix`; ignored off Windows and when cross-compiling,
+    // to another OS or to another CPU architecture (where the variable is
+    // not even read, see the cache note above).
+    const target_platform = helpers.Platform.of(target.result);
+    const host_platform = helpers.Platform.of(builtin.target);
+    const env_sdl2_lib: ?[]const u8 = if (helpers.honoursEnv(target_platform, host_platform)) env: {
         b.graph.poisonCache();
         break :env b.graph.environ_map.get("LABELLE_SDL2_LIB");
     } else null;
     const env_paths = helpers.envSdlPaths(
         b.allocator,
-        target.result.os.tag,
-        builtin.target.os.tag,
+        target_platform,
+        host_platform,
         env_sdl2_lib,
     ) catch @panic("OOM");
     const sdl_paths: SdlPaths = .{
@@ -240,7 +243,7 @@ pub fn build(b: *std.Build) void {
 const SdlPaths = struct {
     /// `-Dsdl-prefix` / auto-detected Homebrew prefix ("" = system search).
     prefix: []const u8,
-    /// From `LABELLE_SDL2_LIB` (Windows host + target only).
+    /// From `LABELLE_SDL2_LIB` (Windows host + target of the same arch only).
     env: ?helpers.EnvSdlPaths,
     /// Windows target: the SDL headers pull in C runtime headers
     /// (`process.h`, ...) that Zig only exposes when the module links libc.

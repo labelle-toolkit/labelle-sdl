@@ -108,7 +108,7 @@ pub fn shouldQuit() bool {
 }
 
 /// Query whether the window is currently fullscreen. Mirrors the
-/// sokol/raylib/bgfx backends' `isFullscreen`. SDL stores the mode in the
+/// bgfx backend's `isFullscreen`. SDL stores the mode in the
 /// window flags; we treat either the desktop ("fake" borderless) or real
 /// video-mode fullscreen bit as fullscreen. Returns false before the
 /// window exists.
@@ -120,8 +120,8 @@ pub fn isFullscreen() bool {
 
 /// Switch the window to fullscreen (`on=true`) or windowed (`on=false`).
 /// The generated frame loop polls `g.takeFullscreenRequest()` and calls
-/// this when a script flipped `game.setFullscreen`. Unlike raylib/sokol's
-/// toggle-only API, SDL takes the target mode directly; we still guard on
+/// this when a script flipped `game.setFullscreen`. SDL takes the
+/// target mode directly; we still guard on
 /// the current state so the call is idempotent. Uses
 /// `SDL_WINDOW_FULLSCREEN_DESKTOP` (borderless desktop-resolution
 /// fullscreen) — it avoids a video-mode switch and matches the windowed
