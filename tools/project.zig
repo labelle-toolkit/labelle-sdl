@@ -7,10 +7,10 @@
 //! changes nothing for a project:
 //!
 //!   needs SDL2  <=>  backend == sdl
-//!                or (backend in {raylib, bgfx} and .gamepad != .none)
+//!                or (backend == bgfx and .gamepad != .none)
 //!
-//! The `sdl` backend links SDL2 as its renderer; raylib and bgfx link
-//! it for the shared desktop gamepad source unless the project opts out with
+//! The `sdl` backend links SDL2 as its renderer; bgfx links
+//! it for the desktop gamepad source unless the project opts out with
 //! `.gamepad = .none` (the default is `.auto`). The backend is `.backend`
 //! when given, else `.backend_package.name`, else `bgfx` (the CLI's
 //! `default_backend`). Any other backend (wgpu, null, a third-party
@@ -25,7 +25,7 @@ const std = @import("std");
 pub const default_backend = "bgfx";
 
 /// The backends whose desktop gamepad source is SDL2.
-const gamepad_backends = [_][]const u8{ "raylib", "bgfx" };
+const gamepad_backends = [_][]const u8{"bgfx"};
 
 pub const Fields = struct {
     /// `.backend = .<tag>`, as the tag name.
@@ -128,18 +128,18 @@ fn needs(source: [:0]const u8) !bool {
     return (try parseFields(arena.allocator(), source)).needsSdl2();
 }
 
-test "the CLI's wants_sdl2 table: sdl always, raylib/bgfx unless .gamepad = .none" {
+test "the CLI's wants_sdl2 table: sdl always, bgfx unless .gamepad = .none" {
     try std.testing.expect(try needs(".{ .name = \"g\", .backend = .sdl }"));
     try std.testing.expect(try needs(".{ .name = \"g\", .backend = .sdl, .gamepad = .none }"));
     for ([_][:0]const u8{
-        ".{ .name = \"g\", .backend = .raylib }",
-        ".{ .name = \"g\", .backend = .raylib, .gamepad = .auto }",
         ".{ .name = \"g\", .backend = .bgfx }",
+        ".{ .name = \"g\", .backend = .bgfx, .gamepad = .auto }",
     }) |src| try std.testing.expect(try needs(src));
     for ([_][:0]const u8{
-        ".{ .name = \"g\", .backend = .raylib, .gamepad = .none }",
-        // sokol was removed (labelle-assembler#913): no longer a gamepad backend.
+        // sokol and raylib were removed (labelle-assembler#913): no longer
+        // gamepad backends.
         ".{ .name = \"g\", .backend = .sokol }",
+        ".{ .name = \"g\", .backend = .raylib }",
         ".{ .name = \"g\", .backend = .bgfx, .gamepad = .none }",
         ".{ .name = \"g\", .backend = .wgpu }",
         ".{ .name = \"g\", .backend = .null }",
@@ -188,8 +188,8 @@ test "the sdl renderer needs the headers and mixer; a gamepad backend only the l
     const a = arena.allocator();
     const sdl = try parseFields(a, ".{ .backend = .sdl, .gamepad = .none }");
     try std.testing.expect(sdl.sdlRenderer() and sdl.sdlGamepad());
-    const raylib = try parseFields(a, ".{ .backend = .raylib }");
-    try std.testing.expect(!raylib.sdlRenderer() and raylib.sdlGamepad());
+    const bgfx = try parseFields(a, ".{ .backend = .bgfx }");
+    try std.testing.expect(!bgfx.sdlRenderer() and bgfx.sdlGamepad());
 }
 
 test "a malformed project.labelle is refused, not guessed" {
@@ -210,9 +210,9 @@ test "load reads project_dir/project.labelle" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(io, .{ .sub_path = "project.labelle", .data = ".{ .name = \"g\", .backend = .raylib }" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "project.labelle", .data = ".{ .name = \"g\", .backend = .bgfx }" });
     const dir = try tmp.dir.realPathFileAlloc(io, ".", a);
     const f = try load(a, io, dir);
-    try std.testing.expectEqualStrings("raylib", f.backendName());
+    try std.testing.expectEqualStrings("bgfx", f.backendName());
     try std.testing.expect(f.needsSdl2());
 }

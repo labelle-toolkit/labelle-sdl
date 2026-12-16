@@ -442,7 +442,7 @@ test "env hook: a no-op off Windows, for .gamepad = .none, and with the user's L
     try f.init();
     defer f.deinit();
     for ([_]std.Target.Os.Tag{ .macos, .linux }) |os| try envHook(try f.run("env", ".{ .backend = .sdl }", os));
-    try envHook(try f.run("env", ".{ .backend = .raylib, .gamepad = .none }", .windows));
+    try envHook(try f.run("env", ".{ .backend = .bgfx, .gamepad = .none }", .windows));
     try envHook(try f.run("env", ".{ .backend = .wgpu }", .windows));
     try f.environ.put("LABELLE_SDL2_LIB", "C:/mine/lib");
     try envHook(try f.run("env", ".{ .backend = .sdl }", .windows));
@@ -463,11 +463,11 @@ test "stage hook: Windows copies the cached SDL2.dll beside the exe; elsewhere n
     var f: HookFixture = undefined;
     try f.init();
     defer f.deinit();
-    const r = try f.run("stage", ".{ .backend = .raylib }", .windows);
+    const r = try f.run("stage", ".{ .backend = .bgfx }", .windows);
     const bin = try stage.binDir(r.a, r.ctx.target_dir.?);
     try sdl2.Fake.touch(testing.io, r.a, &.{ bin, "game.exe" });
     // Off Windows: never touches the bin dir.
-    try stageHook(try f.run("stage", ".{ .backend = .raylib }", .linux));
+    try stageHook(try f.run("stage", ".{ .backend = .bgfx }", .linux));
     try testing.expect(!sdl2.exists(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2.dll" })));
     // Nothing provisioned yet: a warning, not a failure.
     try stageHook(r);
@@ -476,7 +476,7 @@ test "stage hook: Windows copies the cached SDL2.dll beside the exe; elsewhere n
     try testing.expect(sdl2.exists(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2.dll" })));
     // A project that doesn't need SDL2 stages nothing.
     try std.Io.Dir.cwd().deleteFile(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2.dll" }));
-    try stageHook(try f.run("stage", ".{ .backend = .raylib, .gamepad = .none }", .windows));
+    try stageHook(try f.run("stage", ".{ .backend = .bgfx, .gamepad = .none }", .windows));
     try testing.expect(!sdl2.exists(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2.dll" })));
 }
 

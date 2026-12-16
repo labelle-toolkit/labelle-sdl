@@ -77,7 +77,7 @@ pub fn build(b: *std.Build) void {
 
     // Windows: honour `LABELLE_SDL2_LIB` (the dir holding `libSDL2.dll.a`,
     // e.g. the SDL2 MinGW devel package's `x86_64-w64-mingw32/lib` that
-    // `labelle` provisions) — same contract as labelle-bgfx / labelle-raylib.
+    // `labelle` provisions) — same contract as labelle-bgfx.
     // Its sibling `include` dir is added too, for the SDL bindings. Applied
     // on top of `-Dsdl-prefix`; ignored off Windows and when cross-compiling,
     // to another OS or to another CPU architecture (where the variable is

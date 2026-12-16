@@ -61,7 +61,7 @@ pub fn honoursEnv(target: Platform, host: Platform) bool {
     return target.os == .windows and host.os == .windows and target.arch == host.arch;
 }
 
-/// Honour `LABELLE_SDL2_LIB` like labelle-bgfx / labelle-raylib do, only for a Windows target built on a Windows host
+/// Honour `LABELLE_SDL2_LIB` like labelle-bgfx does, only for a Windows target built on a Windows host
 /// (Zig has no default SDL2 search path for the MinGW `windows-gnu`
 /// toolchain), and only when the variable is set and non-empty. This
 /// backend also requires the same CPU architecture (see `honoursEnv`). The value
