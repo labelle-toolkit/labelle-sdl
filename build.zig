@@ -147,7 +147,14 @@ pub fn build(b: *std.Build) void {
     // for this backend (link.txt is empty), so without this every game that
     // uses audio failed with `undefined symbol: Mix_FreeChunk` (#16). Only
     // this module uses SDL_mixer, so there is no duplicate entry.
-    audio_mod.linkSystemLibrary("SDL2_mixer", .{});
+    //
+    // pkg-config only on the system search (Linux): where addSdlPaths
+    // supplies the lib dir (macOS Homebrew, `-Dsdl-prefix`, LABELLE_SDL2_LIB)
+    // it links by name, because Homebrew's SDL2_mixer.pc does not resolve
+    // without an extra PKG_CONFIG_PATH (#31, see `mixerUsesPkgConfig`).
+    audio_mod.linkSystemLibrary("SDL2_mixer", .{
+        .use_pkg_config = if (helpers.mixerUsesPkgConfig(sdl_paths.prefix, sdl_paths.env)) .yes else .no,
+    });
 
     // ── Window backend module ───────────────────────────────────────
     const window_mod = b.addModule("window", .{

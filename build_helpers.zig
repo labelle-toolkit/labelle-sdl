@@ -88,6 +88,20 @@ pub fn envSdlPaths(
     return .{ .lib = lib, .include = include };
 }
 
+/// Whether `linkSystemLibrary("SDL2_mixer")` should ask pkg-config (#31).
+/// Only when no SDL2 search path is supplied, i.e. the system search used on
+/// Linux, where `SDL2_mixer.pc` resolves. With a prefix (`-Dsdl-prefix` or
+/// the macOS Homebrew auto-detect) or `LABELLE_SDL2_LIB`, the lib dir that
+/// holds `libSDL2_mixer` is already on the module, so a plain
+/// `-lSDL2_mixer` links it. pkg-config would only get in the way there:
+/// Homebrew's `SDL2_mixer.pc` requires `fluidsynth`, whose `.pc` requires
+/// the keg-only `readline`, so `pkg-config SDL2_mixer` fails without an
+/// extra `PKG_CONFIG_PATH`, and Zig treats that failure as a hard error
+/// rather than falling back to `-lSDL2_mixer`.
+pub fn mixerUsesPkgConfig(prefix: []const u8, env: ?EnvSdlPaths) bool {
+    return prefix.len == 0 and env == null;
+}
+
 // ── Test fakes ───────────────────────────────────────────────────────
 
 fn probeAlways(_: []const u8) bool {
@@ -208,4 +222,17 @@ test "envSdlPaths: same-OS cross-arch Windows builds ignore the env var" {
     // Same OS and arch: in play.
     try std.testing.expect(honoursEnv(win_arm, win_arm));
     try std.testing.expect(honoursEnv(win64, win64));
+}
+
+test "mixerUsesPkgConfig: system search (Linux) asks pkg-config" {
+    try std.testing.expect(mixerUsesPkgConfig("", null));
+}
+
+test "mixerUsesPkgConfig: a prefix (macOS Homebrew, -Dsdl-prefix) links by name (#31)" {
+    try std.testing.expect(!mixerUsesPkgConfig("/opt/homebrew", null));
+    try std.testing.expect(!mixerUsesPkgConfig("/usr/local", null));
+}
+
+test "mixerUsesPkgConfig: LABELLE_SDL2_LIB links by name" {
+    try std.testing.expect(!mixerUsesPkgConfig("", .{ .lib = "C:\\sdl2\\lib", .include = null }));
 }
