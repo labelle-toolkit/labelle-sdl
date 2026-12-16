@@ -7,7 +7,7 @@ Desktop-only, loop-style. SDL2 window + SDL_Renderer; gamepad via SDL's GameCont
 ## Use it
 ```zig
 .backend = .sdl,
-.backend_package = .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.6.0" },
+.backend_package = .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.7.0" },
 ```
 (With the default-flip, `.backend = .sdl` resolves here automatically.)
 
