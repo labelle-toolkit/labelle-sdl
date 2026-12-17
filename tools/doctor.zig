@@ -49,7 +49,7 @@ pub const Probe = struct {
 /// What the project needs (`project.Fields`), and where SDL2 may be.
 pub const Inputs = struct {
     os: std.Target.Os.Tag,
-    /// Needs SDL2 at all (gamepad or renderer).
+    /// Needs SDL2 at all (the sdl renderer).
     needs: bool,
     /// The `sdl` render backend: headers and SDL2_mixer too.
     render: bool,
@@ -90,7 +90,7 @@ fn pending(a: std.mem.Allocator, base: Item, in: Inputs) Item {
 }
 
 pub fn checkLib(a: std.mem.Allocator, p: Probe, in: Inputs) Item {
-    const base: Item = .{ .id = "sdl2-lib", .name = "SDL2 library (gamepad + sdl backend)", .ok = true };
+    const base: Item = .{ .id = "sdl2-lib", .name = "SDL2 library (sdl backend)", .ok = true };
     var item = base;
     switch (in.os) {
         .windows => {
@@ -124,7 +124,7 @@ pub fn checkLib(a: std.mem.Allocator, p: Probe, in: Inputs) Item {
                 return item;
             }
             item.ok = false;
-            item.hint = "SDL2 not found. Install it: `sudo apt install libsdl2-dev` (Debian/Ubuntu) or `sudo dnf install SDL2-devel` (Fedora). Or set `.gamepad = .none`.";
+            item.hint = "SDL2 not found. Install it: `sudo apt install libsdl2-dev` (Debian/Ubuntu) or `sudo dnf install SDL2-devel` (Fedora).";
             return item;
         },
         .macos => {
@@ -133,7 +133,7 @@ pub fn checkLib(a: std.mem.Allocator, p: Probe, in: Inputs) Item {
                 return item;
             }
             item.ok = false;
-            item.hint = "SDL2 not found. Install it: `brew install sdl2`. Or set `.gamepad = .none`.";
+            item.hint = "SDL2 not found. Install it: `brew install sdl2`.";
             return item;
         },
         else => {

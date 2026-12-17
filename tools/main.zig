@@ -186,7 +186,7 @@ pub const Run = struct {
 
 fn describe(a: std.mem.Allocator, fields: ?project.Fields) []const u8 {
     const f = fields orelse return "no project: library only";
-    return a.print("backend {s}, gamepad {s}", .{ f.backendName(), f.gamepad orelse "auto" }) catch "project";
+    return a.print("backend {s}", .{f.backendName()}) catch "project";
 }
 
 /// `before generate`: provision on Windows and contribute LABELLE_SDL2_LIB.
@@ -423,7 +423,7 @@ test "env hook: Windows + needs SDL2 provisions into cache_dir and writes LABELL
     var f: HookFixture = undefined;
     try f.init();
     defer f.deinit();
-    const r = try f.run("env", ".{ .backend = .bgfx }", .windows);
+    const r = try f.run("env", ".{ .backend = .sdl }", .windows);
     try envHook(r);
     try testing.expectEqual(@as(usize, 1), f.fake.downloads);
     const bytes = try std.Io.Dir.cwd().readFileAlloc(testing.io, r.ctx.env_file.?, r.a, .limited(4096));
@@ -437,12 +437,12 @@ test "env hook: Windows + needs SDL2 provisions into cache_dir and writes LABELL
     try testing.expect(sdl2.exists(testing.io, r.ctx.env_file.?));
 }
 
-test "env hook: a no-op off Windows, for .gamepad = .none, and with the user's LABELLE_SDL2_LIB" {
+test "env hook: a no-op off Windows, for a backend without SDL2, and with the user's LABELLE_SDL2_LIB" {
     var f: HookFixture = undefined;
     try f.init();
     defer f.deinit();
     for ([_]std.Target.Os.Tag{ .macos, .linux }) |os| try envHook(try f.run("env", ".{ .backend = .sdl }", os));
-    try envHook(try f.run("env", ".{ .backend = .bgfx, .gamepad = .none }", .windows));
+    try envHook(try f.run("env", ".{ .backend = .bgfx }", .windows));
     try envHook(try f.run("env", ".{ .backend = .wgpu }", .windows));
     try f.environ.put("LABELLE_SDL2_LIB", "C:/mine/lib");
     try envHook(try f.run("env", ".{ .backend = .sdl }", .windows));
@@ -455,7 +455,7 @@ test "env hook: LABELLE_OFFLINE with nothing installed fails before any download
     try f.init();
     defer f.deinit();
     try f.environ.put("LABELLE_OFFLINE", "1");
-    try testing.expectError(error.Sdl2NotInstalledOffline, envHook(try f.run("env", ".{}", .windows)));
+    try testing.expectError(error.Sdl2NotInstalledOffline, envHook(try f.run("env", ".{ .backend = .sdl }", .windows)));
     try testing.expectEqual(@as(usize, 0), f.fake.downloads);
 }
 
@@ -463,11 +463,11 @@ test "stage hook: Windows copies the cached SDL2.dll beside the exe; elsewhere n
     var f: HookFixture = undefined;
     try f.init();
     defer f.deinit();
-    const r = try f.run("stage", ".{ .backend = .bgfx }", .windows);
+    const r = try f.run("stage", ".{ .backend = .sdl }", .windows);
     const bin = try stage.binDir(r.a, r.ctx.target_dir.?);
     try sdl2.Fake.touch(testing.io, r.a, &.{ bin, "game.exe" });
     // Off Windows: never touches the bin dir.
-    try stageHook(try f.run("stage", ".{ .backend = .bgfx }", .linux));
+    try stageHook(try f.run("stage", ".{ .backend = .sdl }", .linux));
     try testing.expect(!sdl2.exists(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2.dll" })));
     // Nothing provisioned yet: a warning, not a failure.
     try stageHook(r);
@@ -476,7 +476,7 @@ test "stage hook: Windows copies the cached SDL2.dll beside the exe; elsewhere n
     try testing.expect(sdl2.exists(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2.dll" })));
     // A project that doesn't need SDL2 stages nothing.
     try std.Io.Dir.cwd().deleteFile(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2.dll" }));
-    try stageHook(try f.run("stage", ".{ .backend = .bgfx, .gamepad = .none }", .windows));
+    try stageHook(try f.run("stage", ".{ .backend = .bgfx }", .windows));
     try testing.expect(!sdl2.exists(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2.dll" })));
 }
 
@@ -499,7 +499,7 @@ test "stage hook: the sdl renderer also stages SDL2_mixer.dll from the package's
     try sdl2.Fake.touch(testing.io, r.a, &.{ lib, "..", "bin", "SDL2_mixer.dll" });
     try stageHook(r);
     try testing.expect(sdl2.exists(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2_mixer.dll" })));
-    // A gamepad-only backend never stages the mixer.
+    // A backend without SDL2 never stages the mixer.
     try std.Io.Dir.cwd().deleteFile(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2_mixer.dll" }));
     try stageHook(try f.run("stage", ".{ .backend = .bgfx }", .windows));
     try testing.expect(!sdl2.exists(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2_mixer.dll" })));

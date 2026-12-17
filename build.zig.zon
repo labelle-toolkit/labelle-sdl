@@ -4,10 +4,9 @@
     .version = "0.7.1",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
-        // Frozen cross-backend gamepad event contract (GamepadEvent /
-        // GamepadDescription, core#18). The SDL input backend produces
-        // these for the engine's InputInterface.pollGamepadEvents path.
-        // v1.22.0 brought the #453 contract-versioning + capability +
+        // Test-only: the contract conformance check (src/contract_check.zig)
+        // proves this backend against labelle-core's contract gates. The
+        // shipped modules do not import it. v1.22.0 brought the #453 contract-versioning + capability +
         // identity metadata (per-sub-surface *_CONTRACT_VERSION consts + the
         // assert{Backend,Window,Input} contract gates); v3.0.0 is the first
         // labelle-core release for Zig 0.17.1.

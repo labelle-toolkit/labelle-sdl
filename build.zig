@@ -36,14 +36,14 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run SDL backend build-helper tests and the provider tests");
     test_step.dependOn(&provider_tests.step);
 
-    // labelle-core — frozen gamepad event contract types consumed by the
-    // input backend (GamepadEvent / GamepadDescription, core#18). Lazy, so
+    // labelle-core — imported only by the contract conformance test below
+    // (no shipped module imports it). Lazy, so
     // the provider build above never needs it: under `--system` an absent
     // package is skipped rather than requested (a request fails the whole
     // `--system` build). A normal build that lacks it gets null on the
     // first configure pass and is re-run once zig fetched it, so the modules
     // below are still declared (a consumer's `.module("gfx")` must resolve)
-    // and only the core-importing wiring waits for it.
+    // and only the core-importing test waits for it.
     const core_mod: ?*std.Build.Module = blk: {
         if (b.graph.system_package_mode and !lazyDepFetched(b, "labelle_core")) break :blk null;
         const dep = b.dependencyLazy("labelle_core", .{ .target = target, .optimize = optimize }) catch break :blk null;
@@ -128,7 +128,6 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     input_mod.addImport("sdl", sdl_mod);
-    if (core_mod) |core| input_mod.addImport("labelle_core", core);
 
     // ── Audio backend module ────────────────────────────────────────
     // audio.zig has its own bindings (SDL + SDL_mixer in one translation,
@@ -177,7 +176,7 @@ pub fn build(b: *std.Build) void {
     });
     test_step.dependOn(&b.addRunArtifact(helper_tests).step);
 
-    // The tests below import labelle-core (see `core_mod`). Without it in
+    // The contract test below imports labelle-core (see `core_mod`). Without it in
     // `--system` mode `test` must not pass having skipped them: it fails,
     // naming the package. (`install-provider` / `test-provider` stay
     // usable.) Outside `--system` a null here is the first configure pass;
@@ -197,24 +196,6 @@ pub fn build(b: *std.Build) void {
         ).step);
         return;
     }
-
-    // ── Input backend unit tests (gamepad mapping/ring logic) ───────
-    // Imports the same sdl + labelle-core modules and links SDL2 so the
-    // SDL_CONTROLLER_* constants resolve. These tests are hardware-free.
-    const input_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/input.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{
-                .{ .name = "sdl", .module = sdl_mod },
-                .{ .name = "labelle_core", .module = core },
-            },
-        }),
-    });
-    addSdlPaths(b, input_tests.root_module, sdl_paths);
-    input_tests.root_module.linkSystemLibrary("SDL2", .{});
-    test_step.dependOn(&b.addRunArtifact(input_tests).step);
 
     // ── Compile-check window.zig ────────────────────────────────────
     // window.zig owns the SDL window lifecycle, including the
