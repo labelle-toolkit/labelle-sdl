@@ -22,23 +22,14 @@
     //     module is imported. So the v2 manifest declares no SDL2 system_lib —
     //     adding one would emit a `linkSystemLibrary("SDL2")` the enum/v1 path
     //     never emits, diverging from the real backend.
-    //   - The core-diamond override (`overrideImport(backend_input,
-    //     "labelle_core", core_mod)`, UNDERSCORE key per #258) is handled
-    //     generically by the assembler's core-diamond unification walk: rooted at
-    //     `backend_input`, the walk finds the `labelle_core` key and overrides it
-    //     onto the app `core_mod` — no per-backend override site.
     .manifest_version = 2,
     .dir_name = "sdl",
     .dep_name = "labelle_sdl",
     .id = "labelle.sdl",
 
-    // Carried forward UNCHANGED from the v1 manifest — sdl's ONE declared
-    // capability (SDL's native SDL_GameController polling). A non-empty set opts
-    // into resolve-time capability enforcement; v2 must not drop capability
-    // negotiation.
-    .capabilities = .{
-        .gamepad_polling,
-    },
+    // Same as the v1 manifest: no declared capability. Gamepads come from the
+    // labelle-gamepad plugin, not from this backend.
+    .capabilities = .{},
 
     // root_alias defaults to `backend_<name>`, so the generated root imports
     // these as `backend_gfx`/`backend_input`/… exactly as the enum path does.
@@ -49,7 +40,7 @@
         .{ .name = "window", .source = "src/window.zig" },
     },
 
-    // No dep_options: the sdl backend-dep takes no gamepad/gui/imgui toggles
+    // No dep_options: the sdl backend-dep takes no gui/imgui toggles
     // (`b.dependency("labelle_sdl", .{ .target, .optimize })`, backend_dep.txt).
     // No system_libs / frameworks — SDL2 is linked inside the backend package's
     // own window module (see the header note); the v1 link fragment is EMPTY.

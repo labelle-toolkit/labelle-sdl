@@ -2,9 +2,7 @@
     // sdl backend manifest — pluggable-backends epic (#386). Opts the sdl
     // DESKTOP build into the manifest-splice path. Byte-identical to the enum
     // path. Loop-style, desktop-only. No params; EMPTY link fragment (SDL2 is
-    // linked by the backend's own build.zig, not a consumer linkLibrary). The
-    // backend_dep fragment carries the input core-diamond override (underscore
-    // `labelle_core` key, per #258).
+    // linked by the backend's own build.zig, not a consumer linkLibrary).
     .dir_name = "sdl",
     .dep_name = "labelle_sdl",
     .loop_style = .loop,
@@ -20,10 +18,8 @@
     // Declared capabilities (#453) — what the SDL2 backend ACTUALLY implements.
     // Deliberately narrow: sdl is DESKTOP-ONLY (only templates/desktop.txt, no
     // wasm/android/ios build), so it claims none of the platform capabilities.
-    //   - `.gamepad_polling` — `input.pollGamepadEvents`/`describeGamepads` +
-    //                          the button/axis query path, backed by SDL's own
-    //                          SDL_GameController API (native to this backend).
     // NOT declared, and why:
+    //   - `.gamepad_polling` — gamepads come from the labelle-gamepad plugin.
     //   - `.screenshots` — no `window.takeScreenshot`.
     //   - `.compressed_textures` — no `gfx.isCompressed`/`uploadCompressed`;
     //                              loadTexture is BMP-only, no ASTC upload path.
@@ -38,7 +34,5 @@
     //   - `.surface_loss` — desktop only; no mobile GPU surface lifecycle.
     //   - `.headless` — sdl always creates a window (the true no-window path is
     //                   the separate `null` backend).
-    .capabilities = .{
-        .gamepad_polling,
-    },
+    .capabilities = .{},
 }

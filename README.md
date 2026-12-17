@@ -2,7 +2,7 @@
 
 The **SDL2** rendering backend for the [labelle](https://github.com/labelle-toolkit) 2D engine, as an **out-of-tree pluggable backend** (labelle-assembler#386).
 
-Desktop-only, loop-style. SDL2 window + SDL_Renderer; gamepad via SDL's GameController API; audio via SDL_mixer.
+Desktop-only, loop-style. SDL2 window + SDL_Renderer; audio via SDL_mixer. Gamepads come from the [labelle-gamepad](https://github.com/labelle-toolkit/labelle-gamepad) plugin.
 
 ## Use it
 ```zig
@@ -12,7 +12,7 @@ Desktop-only, loop-style. SDL2 window + SDL_Renderer; gamepad via SDL's GameCont
 (With the default-flip, `.backend = .sdl` resolves here automatically.)
 
 ## The `sdl2` provider
-This package is also the labelle-cli **`sdl2` provider** (`plugin.labelle`, RFC labelle-cli#471 S1), which took over what the CLI did in `sdl_provision.zig`. It is opt-in and works with any backend whose desktop build links SDL2 — the `sdl` renderer, and bgfx for its gamepad source:
+This package is also the labelle-cli **`sdl2` provider** (`plugin.labelle`, RFC labelle-cli#471 S1), which took over what the CLI did in `sdl_provision.zig`. It is opt-in and works with any backend whose desktop build links SDL2: the `sdl` renderer, and bgfx before 0.56.0 for its gamepad source:
 ```zig
 .plugins = .{ .{ .name = "sdl2", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "<v>" } },
 ```
@@ -20,7 +20,7 @@ This package is also the labelle-cli **`sdl2` provider** (`plugin.labelle`, RFC 
 - **`stage` hook** (after `build`, `desktop`): on Windows, copies `SDL2.dll` next to the built exe (`<target_dir>/zig-out/bin`), from `LABELLE_SDL2_LIB` as the build saw it or the cache.
 - **`labelle sdl2 doctor [--json] [--fix]`**: the library / runtime DLL / headers / SDL2_mixer rows (headers and mixer only for the `sdl` backend). **`labelle sdl2 install`**: provision now (Windows), or print the package-manager command.
 
-"Needs SDL2" is read from `project.labelle`, the CLI's `wants_sdl2` rule: backend `sdl`, or bgfx without `.gamepad = .none` (backend = `.backend`, else `.backend_package.name`, else `bgfx`). SDL2_mixer is not provisioned (as before): on Windows it comes with your own `LABELLE_SDL2_LIB`.
+"Needs SDL2" is read from `project.labelle`: backend `sdl`, or bgfx without `.gamepad = .none` unless `.backend_package.version` is 0.56.0 or later (backend = `.backend`, else `.backend_package.name`, else `bgfx`). bgfx 0.56.0 moved gamepads to the labelle-gamepad plugin, which loads SDL2 at run time; with no version the assembler's pinned bgfx decides, so SDL2 is still provided. SDL2_mixer is not provisioned (as before): on Windows it comes with your own `LABELLE_SDL2_LIB`.
 
 The tool is `tools/` (std only; `zig build install-provider` / `zig build test-provider`). The plugin's module, `labelle_sdl2`, is empty.
 
