@@ -186,7 +186,7 @@ pub const Run = struct {
 
 fn describe(a: std.mem.Allocator, fields: ?project.Fields) []const u8 {
     const f = fields orelse return "no project: library only";
-    return a.print("backend {s}", .{f.backendName()}) catch "project";
+    return a.print("backend {s} {s}, gamepad {s}", .{ f.backendName(), f.backend_version orelse "(pinned)", f.gamepad orelse "auto" }) catch "project";
 }
 
 /// `before generate`: provision on Windows and contribute LABELLE_SDL2_LIB.
@@ -442,7 +442,8 @@ test "env hook: a no-op off Windows, for a backend without SDL2, and with the us
     try f.init();
     defer f.deinit();
     for ([_]std.Target.Os.Tag{ .macos, .linux }) |os| try envHook(try f.run("env", ".{ .backend = .sdl }", os));
-    try envHook(try f.run("env", ".{ .backend = .bgfx }", .windows));
+    try envHook(try f.run("env", ".{ .backend = .bgfx, .gamepad = .none }", .windows));
+    try envHook(try f.run("env", ".{ .backend = .bgfx, .backend_package = .{ .name = \"bgfx\", .repo = \"x\", .version = \"0.56.0\" } }", .windows));
     try envHook(try f.run("env", ".{ .backend = .wgpu }", .windows));
     try f.environ.put("LABELLE_SDL2_LIB", "C:/mine/lib");
     try envHook(try f.run("env", ".{ .backend = .sdl }", .windows));
@@ -476,7 +477,7 @@ test "stage hook: Windows copies the cached SDL2.dll beside the exe; elsewhere n
     try testing.expect(sdl2.exists(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2.dll" })));
     // A project that doesn't need SDL2 stages nothing.
     try std.Io.Dir.cwd().deleteFile(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2.dll" }));
-    try stageHook(try f.run("stage", ".{ .backend = .bgfx }", .windows));
+    try stageHook(try f.run("stage", ".{ .backend = .bgfx, .gamepad = .none }", .windows));
     try testing.expect(!sdl2.exists(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2.dll" })));
 }
 
@@ -499,7 +500,7 @@ test "stage hook: the sdl renderer also stages SDL2_mixer.dll from the package's
     try sdl2.Fake.touch(testing.io, r.a, &.{ lib, "..", "bin", "SDL2_mixer.dll" });
     try stageHook(r);
     try testing.expect(sdl2.exists(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2_mixer.dll" })));
-    // A backend without SDL2 never stages the mixer.
+    // A backend that needs only the library (an older bgfx) never stages the mixer.
     try std.Io.Dir.cwd().deleteFile(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2_mixer.dll" }));
     try stageHook(try f.run("stage", ".{ .backend = .bgfx }", .windows));
     try testing.expect(!sdl2.exists(testing.io, try std.fs.path.join(r.a, &.{ bin, "SDL2_mixer.dll" })));

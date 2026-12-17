@@ -5,27 +5,41 @@
 //! The rule:
 //!
 //!   needs SDL2  <=>  backend == sdl
+//!                or (backend == bgfx and .gamepad != .none
+//!                    and bgfx is not known to be >= 0.56.0)
 //!
-//! The `sdl` backend links SDL2 as its renderer. No other backend links it:
-//! gamepads moved to the labelle-gamepad plugin, whose optional SDL2 source
-//! loads SDL2 at run time, so bgfx and wgpu no longer need it at build time
-//! (labelle-gamepad#1). The backend is `.backend` when given, else
-//! `.backend_package.name`, else `bgfx` (the CLI's `default_backend`).
-//! Any other backend (bgfx, wgpu, null, a third-party package) is not known
-//! to need SDL2, so it gets nothing.
+//! The `sdl` backend links SDL2 as its renderer. bgfx linked it for its
+//! desktop gamepad source until 0.56.0, which moved gamepads to the
+//! labelle-gamepad plugin (labelle-gamepad#1; the plugin loads SDL2 at run
+//! time). The project picks this provider's version itself (`.plugins`),
+//! apart from the bgfx it builds with, so a project on an older bgfx keeps
+//! getting SDL2: bgfx counts as new only when `.backend_package.version`
+//! says so. With no version, the assembler's pinned bgfx decides, which may
+//! be old, so SDL2 is provided (at worst an unused SDL2.dll on Windows).
 //!
-//! Only the backend fields are read, from the ZON syntax tree, so an unknown
-//! backend tag or any other field (`.gamepad` included) never fails a hook.
+//! The backend is `.backend` when given, else `.backend_package.name`, else
+//! `bgfx` (the CLI's `default_backend`). Any other backend (wgpu, null, a
+//! third-party package) is not known to need SDL2, so it gets nothing.
+//!
+//! Only these fields are read, from the ZON syntax tree, so an unknown
+//! backend tag or any other field a newer schema adds never fails a hook.
 const std = @import("std");
 
 /// The CLI's `default_backend`: the backend of a project that declares none.
 pub const default_backend = "bgfx";
+
+/// The first bgfx release with no SDL2 gamepad source (labelle-bgfx#305).
+pub const bgfx_without_sdl2: std.SemanticVersion = .{ .major = 0, .minor = 56, .patch = 0 };
 
 pub const Fields = struct {
     /// `.backend = .<tag>`, as the tag name.
     backend: ?[]const u8 = null,
     /// `.backend_package = .{ .name = "<name>", ... }`.
     backend_package: ?[]const u8 = null,
+    /// `.backend_package = .{ ..., .version = "<semver>" }`.
+    backend_version: ?[]const u8 = null,
+    /// `.gamepad = .<tag>` (`auto` or `none`), read by older bgfx only.
+    gamepad: ?[]const u8 = null,
 
     /// The effective backend identity.
     pub fn backendName(f: Fields) []const u8 {
@@ -37,14 +51,23 @@ pub const Fields = struct {
         return std.mem.eql(u8, f.backendName(), "sdl");
     }
 
+    /// A bgfx that may still link SDL2 for its gamepad source.
+    pub fn bgfxGamepadSdl2(f: Fields) bool {
+        if (!std.mem.eql(u8, f.backendName(), "bgfx")) return false;
+        if (f.gamepad) |g| if (std.mem.eql(u8, g, "none")) return false;
+        const text = f.backend_version orelse return true;
+        const v = std.SemanticVersion.parse(text) catch return true;
+        return v.order(bgfx_without_sdl2) == .lt;
+    }
+
     pub fn needsSdl2(f: Fields) bool {
-        return f.sdlRenderer();
+        return f.sdlRenderer() or f.bgfxGamepadSdl2();
     }
 };
 
 pub const Error = error{ProjectFileInvalid} || std.mem.Allocator.Error;
 
-/// Read the backend fields out of `project.labelle` source. Arena-allocated
+/// Read the fields the rule needs out of `project.labelle` source. Arena-allocated
 /// (the strings are copies). A file that does not parse is refused: the
 /// CLI and assembler would refuse it too, and guessing could download SDL2
 /// for nothing or skip it when needed.
@@ -67,6 +90,8 @@ pub fn parseFields(a: std.mem.Allocator, source: [:0]const u8) Error!Fields {
         const value = top.vals.at(@intCast(i)).get(&zoir);
         if (std.mem.eql(u8, name, "backend")) {
             out.backend = try enumTag(a, &zoir, value);
+        } else if (std.mem.eql(u8, name, "gamepad")) {
+            out.gamepad = try enumTag(a, &zoir, value);
         } else if (std.mem.eql(u8, name, "backend_package")) {
             const pkg = switch (value) {
                 .struct_literal => |s| s,
@@ -74,10 +99,19 @@ pub fn parseFields(a: std.mem.Allocator, source: [:0]const u8) Error!Fields {
                 else => return error.ProjectFileInvalid,
             };
             for (pkg.names, 0..) |pkg_name, j| {
-                if (!std.mem.eql(u8, pkg_name.get(&zoir), "name")) continue;
-                switch (pkg.vals.at(@intCast(j)).get(&zoir)) {
-                    .string_literal => |s| out.backend_package = try a.dupe(u8, s),
-                    else => return error.ProjectFileInvalid,
+                const field = pkg_name.get(&zoir);
+                const val = pkg.vals.at(@intCast(j)).get(&zoir);
+                if (std.mem.eql(u8, field, "name")) {
+                    switch (val) {
+                        .string_literal => |s| out.backend_package = try a.dupe(u8, s),
+                        else => return error.ProjectFileInvalid,
+                    }
+                } else if (std.mem.eql(u8, field, "version")) {
+                    // Not a string: treated as unknown (an older bgfx).
+                    switch (val) {
+                        .string_literal => |s| out.backend_version = try a.dupe(u8, s),
+                        else => {},
+                    }
                 }
             }
         }
@@ -107,15 +141,23 @@ fn needs(source: [:0]const u8) !bool {
     return (try parseFields(arena.allocator(), source)).needsSdl2();
 }
 
-test "only the sdl backend needs SDL2, whatever .gamepad says" {
+test "sdl always; bgfx before 0.56.0 unless .gamepad = .none" {
     try std.testing.expect(try needs(".{ .name = \"g\", .backend = .sdl }"));
     try std.testing.expect(try needs(".{ .name = \"g\", .backend = .sdl, .gamepad = .none }"));
     for ([_][:0]const u8{
-        // Gamepads moved to the labelle-gamepad plugin (labelle-gamepad#1):
-        // bgfx no longer links SDL2, with or without `.gamepad`.
+        // No version: the assembler's pinned bgfx may be an older one.
         ".{ .name = \"g\", .backend = .bgfx }",
         ".{ .name = \"g\", .backend = .bgfx, .gamepad = .auto }",
+        ".{ .name = \"g\", .backend = .bgfx, .backend_package = .{ .name = \"bgfx\", .repo = \"x\", .version = \"0.55.3\" } }",
+        // An unreadable version is treated as an older bgfx.
+        ".{ .name = \"g\", .backend = .bgfx, .backend_package = .{ .name = \"bgfx\", .repo = \"x\", .version = \"latest\" } }",
+    }) |src| try std.testing.expect(try needs(src));
+    for ([_][:0]const u8{
         ".{ .name = \"g\", .backend = .bgfx, .gamepad = .none }",
+        // bgfx 0.56.0 moved gamepads to the labelle-gamepad plugin
+        // (labelle-gamepad#1): no SDL2, whatever `.gamepad` says.
+        ".{ .name = \"g\", .backend = .bgfx, .backend_package = .{ .name = \"bgfx\", .repo = \"x\", .version = \"0.56.0\" } }",
+        ".{ .name = \"g\", .backend = .bgfx, .gamepad = .auto, .backend_package = .{ .name = \"bgfx\", .repo = \"x\", .version = \"1.2.0\" } }",
         ".{ .name = \"g\", .backend = .sokol }",
         ".{ .name = \"g\", .backend = .raylib }",
         ".{ .name = \"g\", .backend = .wgpu }",
@@ -124,8 +166,9 @@ test "only the sdl backend needs SDL2, whatever .gamepad says" {
 }
 
 test "no .backend: the backend package's name, else the default bgfx" {
-    // Nothing declared: bgfx, which needs no SDL2.
-    try std.testing.expect(!try needs(".{ .name = \"g\" }"));
+    // Nothing declared: bgfx with the default gamepad, so SDL2 is needed.
+    try std.testing.expect(try needs(".{ .name = \"g\" }"));
+    try std.testing.expect(!try needs(".{ .name = \"g\", .gamepad = .none }"));
     // The package name decides when there is no enum.
     try std.testing.expect(try needs(".{ .name = \"g\", .backend_package = .{ .name = \"sdl\", .repo = \"github.com/labelle-toolkit/labelle-sdl\", .version = \"0.3.2\" }, .gamepad = .none }"));
     // A third-party backend is not known to link SDL2.
@@ -153,6 +196,8 @@ test "a real project.labelle shape parses: comments, nested plugins, unknown fie
     );
     try std.testing.expectEqualStrings("bgfx", f.backend.?);
     try std.testing.expectEqualStrings("bgfx", f.backend_package.?);
+    try std.testing.expectEqualStrings("0.25.0", f.backend_version.?);
+    try std.testing.expectEqualStrings("none", f.gamepad.?);
     try std.testing.expect(!f.needsSdl2());
     try std.testing.expect(!f.sdlRenderer());
 }
@@ -179,5 +224,5 @@ test "load reads project_dir/project.labelle" {
     const dir = try tmp.dir.realPathFileAlloc(io, ".", a);
     const f = try load(a, io, dir);
     try std.testing.expectEqualStrings("bgfx", f.backendName());
-    try std.testing.expect(!f.needsSdl2());
+    try std.testing.expect(f.needsSdl2());
 }
