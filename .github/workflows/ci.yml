@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Nightly and manual runs include the macOS legs (labelle-toolkit/labelle-assembler#1036).
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -10,7 +14,11 @@ jobs:
     name: build + test
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS only on a push to main, the nightly run and a manual dispatch,
+        # never on a pull request: its runner queue cancelled about a quarter
+        # of macOS jobs (labelle-toolkit/labelle-assembler#1036). A macOS
+        # failure on main is a follow-up fix, not a PR blocker.
+        os: ${{ fromJSON((github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')) && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
