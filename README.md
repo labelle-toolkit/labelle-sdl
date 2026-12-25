@@ -6,7 +6,7 @@ Desktop-only, loop-style. SDL2 window + SDL_Renderer; audio via SDL_mixer. Gamep
 
 ## Use it
 ```zig
-.backend_package = .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.8.1" },
+.backend_package = .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.9.0" },
 ```
 A `.backend = .sdl` line is not needed next to it.
 
