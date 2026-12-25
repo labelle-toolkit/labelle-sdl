@@ -31,6 +31,13 @@
     // labelle-gamepad plugin, not from this backend.
     .capabilities = .{},
 
+    // What THIS release needs of the packages it is built with
+    // (labelle-assembler#1050). An assembler from before the field skips it
+    // and uses its own table.
+    .requires = .{
+        .core = .{ .at_least = "3.0.0", .why = "core 3.0.0 is the first on Zig 0.17.1; an older one does not compile" },
+    },
+
     // root_alias defaults to `backend_<name>`, so the generated root imports
     // these as `backend_gfx`/`backend_input`/… exactly as the enum path does.
     .modules = .{

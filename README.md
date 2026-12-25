@@ -6,10 +6,9 @@ Desktop-only, loop-style. SDL2 window + SDL_Renderer; audio via SDL_mixer. Gamep
 
 ## Use it
 ```zig
-.backend = .sdl,
 .backend_package = .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.8.1" },
 ```
-(With the default-flip, `.backend = .sdl` resolves here automatically.)
+A `.backend = .sdl` line is not needed next to it.
 
 ## The `sdl2` provider
 This package is also the labelle-cli **`sdl2` provider** (`plugin.labelle`, RFC labelle-cli#471 S1), which took over what the CLI did in `sdl_provision.zig`. It is opt-in and works with any backend whose desktop build links SDL2: the `sdl` renderer, and bgfx before 0.56.0 for its gamepad source:
