@@ -222,13 +222,28 @@ fn changedSince(a: std.mem.Allocator, io: std.Io, dst: []const u8, seen: ?[]cons
 /// Returns true on failure (so a caller can roll back). The record goes to
 /// a temporary file renamed over the marker, so the existing marker stays
 /// intact until the new one is complete (#14): a failed or partial write
-/// must not cost the provider its claim on the DLL it staged earlier.
+/// must not cost the provider its claim on the DLL it staged earlier. The
+/// temporary file `<marker>.tmp-<16 hex>` is created exclusively, so a file
+/// or symlink already at that path is never written through, truncated or
+/// removed: only the one this call created is cleaned up.
 fn writeMarker(io: std.Io, marker: []const u8, record: []const u8) bool {
     if (fail_marker_write_for_test) return true;
     const cwd = std.Io.Dir.cwd();
     var buf: [std.fs.max_path_bytes]u8 = undefined;
-    const tmp = std.fmt.bufPrint(&buf, "{s}.tmp", .{marker}) catch return true;
-    cwd.writeFile(io, .{ .sub_path = tmp, .data = record }) catch {
+    var attempts: usize = 0;
+    const tmp, const file = while (attempts < 8) : (attempts += 1) {
+        var rnd: [8]u8 = undefined;
+        io.random(&rnd);
+        const name = std.fmt.bufPrint(&buf, "{s}.tmp-{x}", .{ marker, &rnd }) catch return true;
+        const f = cwd.createFile(io, name, .{ .exclusive = true }) catch |err| switch (err) {
+            error.PathAlreadyExists => continue,
+            else => return true,
+        };
+        break .{ name, f };
+    } else return true;
+    const written = file.writeStreamingAll(io, record);
+    file.close(io);
+    written catch {
         cwd.deleteFile(io, tmp) catch {};
         return true;
     };
@@ -538,14 +553,53 @@ test "replacing our DLL keeps the previous one when recording the new one fails"
 
 /// Backups `stageDll` made (`*.labelle-sdl2-old-*`) still present in `bin`.
 fn countBackups(io: std.Io, bin: []const u8) !usize {
+    return countNamed(io, bin, ".labelle-sdl2-old-");
+}
+
+/// Entries of `bin` whose name contains `part`.
+fn countNamed(io: std.Io, bin: []const u8, part: []const u8) !usize {
     var dir = try std.Io.Dir.cwd().openDir(io, bin, .{ .iterate = true });
     defer dir.close(io);
     var it = dir.iterate();
     var n: usize = 0;
     while (try it.next(io)) |e| {
-        if (std.mem.indexOf(u8, e.name, ".labelle-sdl2-old-") != null) n += 1;
+        if (std.mem.indexOf(u8, e.name, part) != null) n += 1;
     }
     return n;
+}
+
+test "a file already beside the marker is never written through or removed (#14 review)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    const bin = try std.fs.path.join(a, &.{ root, "bin" });
+    const lib = try std.fs.path.join(a, &.{ root, "sdl", "lib" });
+    const marker = try markerPath(a, bin, "SDL2.dll");
+    try touch(io, a, &.{ lib, "SDL2.dll" }, "provider v1");
+    try std.Io.Dir.cwd().createDirPath(io, bin);
+    _ = (try stageDll(a, io, bin, sdl2.dll_name, lib, null)).staged;
+    const v1_record = recorded(a, io, marker).?;
+    // Something the provider didn't make at the old fixed temporary name.
+    // (A fresh `<marker>.tmp-<hex>` is created exclusively, so a file or
+    // symlink already there is skipped, never opened.)
+    const plain = try a.print("{s}.tmp", .{marker});
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = plain, .data = "user's file" });
+    // A failed commit leaves both untouched and the old record intact.
+    try touch(io, a, &.{ lib, "SDL2.dll" }, "provider v2");
+    fail_marker_commit_for_test = true;
+    defer fail_marker_commit_for_test = false;
+    try testing.expectError(error.Sdl2StageFailed, stageDll(a, io, bin, sdl2.dll_name, lib, null));
+    try testing.expectEqualStrings(v1_record, recorded(a, io, marker).?);
+    try testing.expectEqualStrings("user's file", try std.Io.Dir.cwd().readFileAlloc(io, plain, a, .limited(64)));
+    // And a successful one too.
+    fail_marker_commit_for_test = false;
+    _ = (try stageDll(a, io, bin, sdl2.dll_name, lib, null)).staged;
+    try testing.expectEqualStrings("user's file", try std.Io.Dir.cwd().readFileAlloc(io, plain, a, .limited(64)));
+    try testing.expectEqual(@as(usize, 0), try countNamed(io, bin, ".labelle-sdl2.tmp-"));
 }
 
 test "a marker whose replacement fails to commit keeps its previous record (#14)" {
@@ -572,7 +626,7 @@ test "a marker whose replacement fails to commit keeps its previous record (#14)
     // v1 and its record are intact, and no temporary marker is left.
     try testing.expectEqualStrings("provider v1", try std.Io.Dir.cwd().readFileAlloc(io, dst, a, .limited(64)));
     try testing.expectEqualStrings(v1_record, recorded(a, io, marker).?);
-    try testing.expect(!sdl2.exists(io, try a.print("{s}.tmp", .{marker})));
+    try testing.expectEqual(@as(usize, 0), try countNamed(io, bin, ".labelle-sdl2.tmp-"));
     // So the next build still owns v1 and replaces it.
     fail_marker_commit_for_test = false;
     _ = (try stageDll(a, io, bin, sdl2.dll_name, lib, null)).staged;
