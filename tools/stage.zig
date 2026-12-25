@@ -145,10 +145,11 @@ pub fn stageDll(a: std.mem.Allocator, io: std.Io, bin_dir: []const u8, name: []c
     if (present and changedSince(a, io, dst, current)) return .user_owned;
     // Replacing our own earlier copy: keep it aside until the new copy and
     // its marker are both committed, and put it back if either fails (its
-    // marker is untouched until then, so the pair stays consistent).
-    const backup = try a.print("{s}.labelle-sdl2-old", .{dst});
+    // marker is untouched until then, so the pair stays consistent). The
+    // backup path is fresh for this run, so a file already there (a user's,
+    // or an earlier run's leftover) is never deleted or overwritten (#14).
+    const backup = if (present) try freshBackupPath(a, io, dst) else "";
     if (present) {
-        cwd.deleteFile(io, backup) catch {};
         cwd.rename(dst, cwd, backup, io) catch |err| {
             std.debug.print("labelle-sdl2: could not set {s} aside to replace it: {s}\n", .{ dst, @errorName(err) });
             return error.Sdl2StageFailed;
@@ -170,6 +171,20 @@ pub fn stageDll(a: std.mem.Allocator, io: std.Io, bin_dir: []const u8, name: []c
     }
     if (present) cwd.deleteFile(io, backup) catch {};
     return .{ .staged = src };
+}
+
+/// `<dst>.labelle-sdl2-old-<16 hex>`, a path nothing exists at: the only
+/// backup `stageDll` ever deletes is one it made in the same run.
+fn freshBackupPath(a: std.mem.Allocator, io: std.Io, dst: []const u8) ![]const u8 {
+    var attempts: usize = 0;
+    while (attempts < 8) : (attempts += 1) {
+        var rnd: [8]u8 = undefined;
+        io.random(&rnd);
+        const p = try a.print("{s}.labelle-sdl2-old-{x}", .{ dst, &rnd });
+        if (!sdl2.exists(io, p)) return p;
+    }
+    std.debug.print("labelle-sdl2: could not pick a free backup path beside {s}\n", .{dst});
+    return error.Sdl2StageFailed;
 }
 
 /// Undo a failed publish: drop the new copy and, when one was set aside,
@@ -204,15 +219,33 @@ fn changedSince(a: std.mem.Allocator, io: std.Io, dst: []const u8, seen: ?[]cons
     return !eqlOpt(digestOf(a, io, dst), seen);
 }
 
-/// Returns true on failure (so a caller can roll back).
+/// Returns true on failure (so a caller can roll back). The record goes to
+/// a temporary file renamed over the marker, so the existing marker stays
+/// intact until the new one is complete (#14): a failed or partial write
+/// must not cost the provider its claim on the DLL it staged earlier.
 fn writeMarker(io: std.Io, marker: []const u8, record: []const u8) bool {
     if (fail_marker_write_for_test) return true;
-    std.Io.Dir.cwd().writeFile(io, .{ .sub_path = marker, .data = record }) catch return true;
+    const cwd = std.Io.Dir.cwd();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const tmp = std.fmt.bufPrint(&buf, "{s}.tmp", .{marker}) catch return true;
+    cwd.writeFile(io, .{ .sub_path = tmp, .data = record }) catch {
+        cwd.deleteFile(io, tmp) catch {};
+        return true;
+    };
+    if (fail_marker_commit_for_test) {
+        cwd.deleteFile(io, tmp) catch {};
+        return true;
+    }
+    cwd.rename(tmp, cwd, marker, io) catch {
+        cwd.deleteFile(io, tmp) catch {};
+        return true;
+    };
     return false;
 }
 
-/// Test hooks: make the marker write / removal fail.
+/// Test hooks: make the marker write / its commit (the rename) / removal fail.
 var fail_marker_write_for_test = false;
+var fail_marker_commit_for_test = false;
 var fail_marker_delete_for_test = false;
 
 /// `<target_dir>/zig-out/bin`: where the desktop build installs the exe.
@@ -495,12 +528,80 @@ test "replacing our DLL keeps the previous one when recording the new one fails"
     // v1 is back, still ours (its marker untouched), and no backup is left.
     try testing.expectEqualStrings("provider v1", try std.Io.Dir.cwd().readFileAlloc(io, dst, a, .limited(64)));
     try testing.expectEqualStrings(digestOf(a, io, dst).?, recorded(a, io, try markerPath(a, bin, "SDL2.dll")).?);
-    try testing.expect(!sdl2.exists(io, try a.print("{s}.labelle-sdl2-old", .{dst})));
+    try testing.expectEqual(@as(usize, 0), try countBackups(io, bin));
     // Once recording works, v2 replaces it and the backup is cleaned up.
     fail_marker_write_for_test = false;
     _ = (try stageDll(a, io, bin, sdl2.dll_name, lib, null)).staged;
     try testing.expectEqualStrings("provider v2", try std.Io.Dir.cwd().readFileAlloc(io, dst, a, .limited(64)));
-    try testing.expect(!sdl2.exists(io, try a.print("{s}.labelle-sdl2-old", .{dst})));
+    try testing.expectEqual(@as(usize, 0), try countBackups(io, bin));
+}
+
+/// Backups `stageDll` made (`*.labelle-sdl2-old-*`) still present in `bin`.
+fn countBackups(io: std.Io, bin: []const u8) !usize {
+    var dir = try std.Io.Dir.cwd().openDir(io, bin, .{ .iterate = true });
+    defer dir.close(io);
+    var it = dir.iterate();
+    var n: usize = 0;
+    while (try it.next(io)) |e| {
+        if (std.mem.indexOf(u8, e.name, ".labelle-sdl2-old-") != null) n += 1;
+    }
+    return n;
+}
+
+test "a marker whose replacement fails to commit keeps its previous record (#14)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    const bin = try std.fs.path.join(a, &.{ root, "bin" });
+    const lib = try std.fs.path.join(a, &.{ root, "sdl", "lib" });
+    const dst = try std.fs.path.join(a, &.{ bin, "SDL2.dll" });
+    const marker = try markerPath(a, bin, "SDL2.dll");
+    try touch(io, a, &.{ lib, "SDL2.dll" }, "provider v1");
+    try std.Io.Dir.cwd().createDirPath(io, bin);
+    _ = (try stageDll(a, io, bin, sdl2.dll_name, lib, null)).staged;
+    const v1_record = recorded(a, io, marker).?;
+    // The new record is written but its rename never happens.
+    try touch(io, a, &.{ lib, "SDL2.dll" }, "provider v2");
+    fail_marker_commit_for_test = true;
+    defer fail_marker_commit_for_test = false;
+    try testing.expectError(error.Sdl2StageFailed, stageDll(a, io, bin, sdl2.dll_name, lib, null));
+    // v1 and its record are intact, and no temporary marker is left.
+    try testing.expectEqualStrings("provider v1", try std.Io.Dir.cwd().readFileAlloc(io, dst, a, .limited(64)));
+    try testing.expectEqualStrings(v1_record, recorded(a, io, marker).?);
+    try testing.expect(!sdl2.exists(io, try a.print("{s}.tmp", .{marker})));
+    // So the next build still owns v1 and replaces it.
+    fail_marker_commit_for_test = false;
+    _ = (try stageDll(a, io, bin, sdl2.dll_name, lib, null)).staged;
+    try testing.expectEqualStrings("provider v2", try std.Io.Dir.cwd().readFileAlloc(io, dst, a, .limited(64)));
+    try testing.expectEqualStrings(digestOf(a, io, dst).?, recorded(a, io, marker).?);
+}
+
+test "a file already at a backup path is never deleted (#14)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    const bin = try std.fs.path.join(a, &.{ root, "bin" });
+    const lib = try std.fs.path.join(a, &.{ root, "sdl", "lib" });
+    const dst = try std.fs.path.join(a, &.{ bin, "SDL2.dll" });
+    try touch(io, a, &.{ lib, "SDL2.dll" }, "provider v1");
+    try std.Io.Dir.cwd().createDirPath(io, bin);
+    _ = (try stageDll(a, io, bin, sdl2.dll_name, lib, null)).staged;
+    // The old fixed backup name, holding something the provider didn't make.
+    const old_style = try a.print("{s}.labelle-sdl2-old", .{dst});
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = old_style, .data = "user's backup" });
+    try touch(io, a, &.{ lib, "SDL2.dll" }, "provider v2");
+    _ = (try stageDll(a, io, bin, sdl2.dll_name, lib, null)).staged;
+    try testing.expectEqualStrings("provider v2", try std.Io.Dir.cwd().readFileAlloc(io, dst, a, .limited(64)));
+    try testing.expectEqualStrings("user's backup", try std.Io.Dir.cwd().readFileAlloc(io, old_style, a, .limited(64)));
+    try testing.expectEqual(@as(usize, 0), try countBackups(io, bin));
 }
 
 test "a stale marker that can't be removed fails the stage instead of lingering" {
