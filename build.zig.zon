@@ -1,7 +1,7 @@
 .{
     .fingerprint = 0x74c86001d364209,
     .name = .labelle_sdl,
-    .version = "0.9.0",
+    .version = "0.9.1",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // Test-only: the contract conformance check (src/contract_check.zig)
@@ -22,8 +22,10 @@
         // official replacement (it pulls Aro). Lazy for the same reason as
         // labelle-core: the provider tool must build without it.
         .translate_c = .{
-            .url = "git+https://codeberg.org/ziglang/translate-c?ref=zig-0.17.x#cfac21f3199b2b02ce3fd7db652aa456421fe4ab",
-            .hash = "translate_c-2.0.2-Q_BUWvBNBwDnyehSiuAJmdFcMYHYGA-Jc3KiYdrV2Dqx",
+            // labelle-toolkit's GitHub copy: Codeberg outages stopped builds
+            // (labelle-bgfx#351).
+            .url = "https://github.com/labelle-toolkit/translate-c/archive/c5ce4bc3be9f561ed060446b2ac71d9240f98bf9.tar.gz",
+            .hash = "translate_c-2.0.2-Q_BUWkpOBwDvhCO5FSuzbR31oMvHiyC2t-lnYWxjnKyK",
             .lazy = true,
         },
     },
